@@ -1,0 +1,78 @@
+# Test report – wheat vs mustard detector, rules v0.4.0-provisional
+
+Run on a Mac (Python 3.14, numpy 2.5, Pillow 13, OpenCV 5.1; Node 24; Chrome-engine browser pane), 6 Dec 2026.
+All photos are freely licensed Wikimedia Commons photos. **No real field footage or phone has been tested yet.**
+
+## Summary
+
+| Area | Result |
+|---|---|
+| Synthetic rule tests (JS) | **35 / 35 pass** |
+| Python port = JS, same pixels | **identical** on 76 synthetic frames + 217 photos (votes, stages, scores, measurements, reasons) |
+| Photos, 217, Python | 105 correct · 92 Uncertain · **20 wrong crop** |
+| Photos, 217, browser | 110 correct · 87 Uncertain · **20 wrong crop** |
+| Held-out 73 photos (never used for tuning) | Python 35 · 34 · **4 wrong** · browser 36 · 32 · **5 wrong** |
+| Python scripts (modes, errors, fallbacks) | all behave as intended |
+| Video – Python | label appears after 4 frames, clears on a blank view, switches crop correctly |
+| Video – browser | works, but **labels flicker** (finding 1) |
+| Dashboard card | correct on 3 uploads; mentor's own result still shown; **no console errors** |
+| Mentor's original HTML | byte-identical to the original |
+
+## Photo results by group (all 217, Python)
+
+| Group | Photos | Correct | Uncertain | Wrong |
+|---|---|---|---|---|
+| Mustard flowering | 75 | 37 | 38 | 0 |
+| Mustard leafy / pods | 11 | 1 | 6 | 4 |
+| Wheat ripe | 39 | 20 | 19 | 0 |
+| Wheat heading (green ears) | 29 | 7 | 20 | 2 |
+| Wheat green leaves | 12 | 2 | 9 | 1 |
+| Look-alikes (barley, rye, oats, triticale, sunflower, stubble, paddy, wild charlock) | 51 | 38 | – | 13 |
+
+Per-photo results: `test-images_results_python_v0.4.csv`, `test-images-batch2_results_python_v0.4.csv`.
+
+## Findings (most important first)
+
+1. **Live labels flicker on video.** In the browser clip test, about every other mustard frame scored wheat exactly 0.50: a single long leaf or stem counted as one "grain head". A crop only wins if the other one stays below 0.40, so these frames vote nothing and "Likely mustard" kept dropping out.
+   The wheat close-up also flickered, between 1 and 3 detected ears per frame, as the camera panned.
+   Likely fix (not applied): a lone short head should not block the other crop; for example, cap a single-head wheat score below 0.40, or require 2 heads before wheat can block.
+2. **Sunflowers → "mustard"** (3 of 5; 1 more → wheat). Colour and cluster rules cannot separate them. A brown-disc check or the season (mustard is rabi, sunflower mostly kharif/zaid) would.
+3. **Barley, oats, rye, triticale and golden stubble → "wheat"** (10 photos). These rules cannot tell them from wheat.
+4. **Leafy mustard → "wheat"** (4 of 8): leaf edges pass as grain heads. This is the same mechanism as finding 1.
+5. **Many Uncertain answers.** About half of the mustard-flowering and wheat photos give Uncertain: distant views, pale or white-flowered varieties (taramira), green wheat before heading. This is by design (no guess without a clear cue), but it limits how useful the tool is in the field.
+
+## Python scripts – what was checked
+
+- `check_photos.py`:
+  - one photo in all 3 regions (field / whole / box);
+  - the Run button with typed input (Pydroid style);
+  - a missing file, a bad region name, a corrupt JPEG inside a folder (skipped with a message, the rest still checked) and an empty folder;
+  - a PNG with transparency.
+- `crop_rules.py` API:
+  - `analyze_photo`, `analyze_frame` (RGB and RGBA), `Stabilizer`, `compare_with_declaration` (consistent / mismatch / not supported / inconclusive), custom settings;
+  - a tiny all-black frame ("Too dark").
+- **Without OpenCV and scipy** (a bare Pydroid install): same answers on all 123 batch-2 photos, at 33 ms per photo on the Mac (20 ms with OpenCV).
+- **Older Python:** all 4 scripts parse as Python 3.8 – 3.11.
+- `live_camera.py` without OpenCV: prints the install hint and exits cleanly.
+- **Colour profiles:** photos with Adobe RGB, P3 and other profiles are converted to sRGB like the browser does. 77 of 217 test photos have one.
+
+## Not tested (needs a phone and the field)
+
+- Pydroid 3 on Android: installing, `cv2.VideoCapture` camera access, `cv2.imshow` window, speed.
+- The browser camera on a phone over https or localhost (the test browser blocks the camera).
+- Real field footage: Indian rabi-season wheat and mustard, real light, wind and hand shake.
+- Older numpy (1.x, which Pydroid may ship). The code uses only long-standing numpy functions, but this hasn't been run.
+
+## How to repeat these tests
+
+```bash
+node tests/run_synthetic.js
+```
+
+```bash
+cd pydroid && python test_parity.py synthetic && python test_parity.py photos ../test-images && python test_parity.py photos ../test-images-batch2
+```
+
+```bash
+cd pydroid && python check_photos.py ../test-images-batch2
+```
