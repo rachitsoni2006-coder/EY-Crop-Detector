@@ -1,6 +1,6 @@
 # Wheat vs mustard – Python version (Pydroid 3 / any Python 3)
 
-This is the same deterministic detector as `web/crop_rules.js` (rules v0.4.0-provisional), rewritten in Python.
+This is the same deterministic detector as `web/crop_rules.js` (rules v0.5.0-provisional), rewritten in Python.
 It has no training, no pretrained model and no network access. The only required packages are **numpy**, and **Pillow** for photos.
 **opencv-python** is needed only for the live camera and for video files.
 
@@ -86,7 +86,7 @@ To add a crop, add an entry to `CROPS` with growth stages, using the same shape 
 ## How it was checked (on a Mac, 3–6 Dec 2026)
 
 - **Same rules as the browser.** I fed identical pixel arrays to `crop_rules.py` and `web/crop_rules.js` (`python test_parity.py synthetic`, `python test_parity.py photos <folder>`).
-  On v0.4, all votes, stages, scores, measurements and reason texts were identical on:
+  On v0.4 and again on v0.5, all votes, stages, scores, measurements and reason texts were identical on:
   - 76 synthetic frames;
   - 94 batch-1 photos;
   - 123 batch-2 photos.
@@ -94,7 +94,7 @@ To add a crop, add an entry to `CROPS` with growth stages, using the same shape 
   This held with OpenCV installed and also with the pure-Python fallback (no OpenCV, no scipy).
 - **Colour profiles.** Photos with an embedded colour profile (Adobe RGB, Display P3 and others; 77 of the 217 test photos) are converted to sRGB on loading, as browsers do (`to_srgb`, using Pillow's built-in ImageCms).
   Without that step, those photos look duller in Python than in the browser, and the colour rules give different answers.
-- **Photo results, v0.4 (217 Commons photos, field region):**
+- **Photo results, v0.4 (217 Commons photos, field region; v0.5 numbers are in the main README):**
 
   | Version | OK | Uncertain | Wrong crop |
   |---|---|---|---|

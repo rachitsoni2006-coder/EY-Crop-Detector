@@ -289,7 +289,39 @@ On identical pixels, Python and JS agree on every photo; the browser figures dif
 
 Sunflowers need a different cue: a brown centre disc, or simply the season, since mustard is a rabi crop. Barley, oats and rye can't be separated from wheat with these rules at all.
 
-Results files: `test-images_results_python_v0.4.csv` and `test-images-batch2_results_python_v0.4.csv`.
+Results file for v0.4: `test-images-batch2_results_python_v0.4.csv`.
+
+### v0.5 fix (6 Dec 2026): live labels no longer flicker
+
+**Problem (found in the video test).** On mustard footage, about every other frame scored wheat at exactly 0.50: a single long leaf or stem was read as one short "grain head". Because a crop only wins if the other stays below 0.40, those frames voted nothing, and "Likely mustard" kept dropping out. The same mechanism also blocked some mustard photos.
+
+**Changes**
+1. A **lone short head** (1 head, shorter than `singleHeadMinLength`) now scores at most **0.35** (`wheat.singleHeadMaxScore`, was 0.50). That is below the 0.40 line, so it can't block the other crop. On its own it never voted wheat anyway.
+2. **Hold-on rule** (`vote.keep = 3`). A label that is already showing stays while 3 of the last 5 frames vote for it and the newest frame is usable.
+   - Getting a label still needs 4 of 5 votes.
+   - A blurred, dark or empty frame still clears the label at once.
+   - A vote for the other crop still drops it.
+
+**Results**
+
+| Test | v0.4 | v0.5 |
+|---|---|---|
+| Browser video, mustard part: labelled frames | 4 (flickering) | **13 (steady to the end)** |
+| Browser video, wheat part: labelled frames | 1 | 4 |
+| Python video, mustard part | 10 | 12, steady |
+| Photos, all 217 (Python): OK / Uncertain / Wrong | 105 / 92 / 20 | 112 / 84 / 21 |
+| Photos, held-out 73 (Python) | 35 / 34 / 4 | 37 / 31 / 5 |
+| Photos, all 217 (browser) | 110 / 87 / 20 | 122 / 73 / 22 |
+| Photos, held-out 73 (browser) | 36 / 32 / 5 | 39 / 27 / 7 |
+| Synthetic tests | 35 / 35 | 36 / 36 (new hold-on test) |
+
+In Python, the photos that changed are 8 mustard photos that were blocked by a stray "head":
+- 7 are now correctly called mustard;
+- 1 green wheat field in rows (c075) is now wrongly called mustard.
+
+The wheat label on a moving close-up still drops after a second or two. The per-frame wheat evidence there is genuinely weak (1–2 ears detected), and the hold-on rule doesn't hide that.
+
+Results files: `test-images_results_python_v0.5.csv` and `test-images-batch2_results_python_v0.5.csv`.
 
 ## Not verified yet
 
