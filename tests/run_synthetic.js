@@ -1,0 +1,86 @@
+#!/usr/bin/env node
+/* Runs the deterministic rules on synthetic frames and frame sequences.
+   Usage: node tests/run_synthetic.js [--verbose]   (no dependencies) */
+"use strict";
+const path = require("path");
+const CR = require(path.join(__dirname, "..", "web", "crop_rules.js"));
+const { scenes, variants } = require("./synthetic_frames.js");
+const verbose = process.argv.includes("--verbose");
+
+let pass = 0, fail = 0;
+function check(name, got, want, extra) {
+  const ok = Array.isArray(want) ? want.includes(got) : got === want;
+  ok ? pass++ : fail++;
+  console.log(`${ok ? "PASS" : "FAIL"}  ${name.padEnd(34)} got=${String(got).padEnd(10)} want=${want}${verbose || !ok ? "  " + extra : ""}`);
+}
+const summary = r => `stage=${r.stage} usable=${r.usable} scores=${JSON.stringify(r.scores)} reason="${r.reason}" q=${JSON.stringify(Object.fromEntries(Object.entries(r.quality).map(([k, v]) => [k, +v.toFixed(3)])))} ` +
+  Object.entries(r.crops).map(([k, c]) => k + ":" + JSON.stringify(c.evidence)).join(" ") + ` ms=${r.ms}`;
+
+console.log(`crop_rules ${CR.RULES_VERSION}\n-- single frames (vote) --`);
+const frameCases = [
+  ["flowering mustard", scenes.mustard(1), "mustard"],
+  ["flowering mustard (seed 11)", scenes.mustard(11), "mustard"],
+  ["mustard in shade (x0.5)", variants.shade(scenes.mustard(1)), "mustard"],
+  ["mustard in sun (x1.25)", variants.sun(scenes.mustard(1)), "mustard"],
+  ["green wheat heads", scenes.wheatGreen(2), "wheat"],
+  ["green wheat heads (seed 12)", scenes.wheatGreen(12), "wheat"],
+  ["ripe golden wheat heads", scenes.wheatRipe(3), "wheat"],
+  ["wheat in shade (x0.5)", variants.shade(scenes.wheatGreen(2)), "wheat"],
+  ["ripe field, no measurable heads", scenes.ripeFieldFar(4), "none"],
+  ["young green plants", scenes.youngGreen(5), "none"],
+  ["distant wheat (tiny heads)", scenes.distantWheat(6), "none"],
+  ["flat yellow object", scenes.yellowObject(8), "none"],
+  ["mixed mustard + wheat", scenes.mixed(9), "none"],
+  ["FIELD VIEW: flowering mustard carpet", scenes.mustardFieldView(10), "mustard"],
+  ["FIELD VIEW: ripe wheat field", scenes.wheatFieldView(11), "wheat"],
+  ["FIELD VIEW: ripe wheat field (shade)", variants.shade(scenes.wheatFieldView(11)), "wheat"],
+  ["FIELD VIEW: plain golden surface", scenes.goldenSurface(12), "none"],
+  ["empty wall", scenes.emptyWall(7), "none"],
+  ["blurred mustard", variants.blurred(scenes.mustard(1)), "none"],
+  ["blurred wheat", variants.blurred(scenes.wheatGreen(2)), "none"],
+  ["underexposed mustard", variants.dark(scenes.mustard(1)), "none"]
+];
+for (const [name, f, want] of frameCases) { const r = CR.analyzeFrame(f); check(name, r.vote, want, summary(r)); }
+
+// unusable frames must say so (not just vote none)
+for (const [name, f] of [["empty wall", scenes.emptyWall(7)], ["blurred mustard", variants.blurred(scenes.mustard(1))], ["underexposed", variants.dark(scenes.mustard(1))]]) {
+  const r = CR.analyzeFrame(f); check("unusable: " + name, r.usable, false, summary(r));
+}
+
+console.log("-- sequences (rolling 4-of-5 vote) --");
+function runSeq(name, frames, wants, dtMs = 200) {
+  const st = new CR.Stabilizer(); let t = 0; const got = [];
+  for (const f of frames) { got.push(st.push(CR.analyzeFrame(f), (t += dtMs)).label); }
+  const ok = wants.every((w, i) => w === "*" || w === got[i]); ok ? pass++ : fail++;
+  console.log(`${ok ? "PASS" : "FAIL"}  ${name}\n      got : ${got.join(" ")}\n      want: ${wants.join(" ")}`);
+  return st;
+}
+const M = scenes.mustard(1), W = scenes.wheatGreen(2), E = scenes.emptyWall(7), B = variants.blurred(scenes.mustard(1)), Y = scenes.youngGreen(5);
+const U = "uncertain";
+runSeq("mustard settles, then camera moves away", [M, M, M, M, M, E, E, E], [U, U, U, "mustard", "mustard", "mustard", U, U]);
+runSeq("one blurred frame does not drop wheat", [W, W, W, W, B, W, W], [U, U, U, "wheat", "wheat", "wheat", "wheat"]);
+runSeq("transition mustard → wheat passes through uncertain", [M, M, M, M, W, W, W, W], [U, U, U, "mustard", U, U, U, "wheat"]);
+runSeq("young green plants never labelled", [Y, Y, Y, Y, Y, Y], [U, U, U, U, U, U]);
+runSeq("alternating cues stay uncertain", [M, W, M, W, M, W, M], [U, U, U, U, U, U, U]);
+// stale evidence: a 2 s gap clears the history
+{
+  const st = new CR.Stabilizer(); let t = 0;
+  for (let i = 0; i < 5; i++) st.push(CR.analyzeFrame(M), (t += 200));
+  const after = st.push(CR.analyzeFrame(M), t + 2000).label;
+  const ok = after === U; ok ? pass++ : fail++;
+  console.log(`${ok ? "PASS" : "FAIL"}  stale gap (2 s) clears label      got=${after}`);
+  const expired = st.expire(t + 5000); expired ? pass++ : fail++;
+  console.log(`${expired ? "PASS" : "FAIL"}  expire() after camera stops`);
+}
+
+console.log("-- declaration comparison --");
+const cmp = (d, l, want) => { const s = CR.compareWithDeclaration(d, l).status; check(`declared ${d} / seen ${l}`, s, want, ""); };
+cmp("wheat", "wheat", "consistent"); cmp("mustard", "wheat", "possible_mismatch"); cmp("saffron", "wheat", "not_supported"); cmp("wheat", "uncertain", "inconclusive");
+
+if (process.argv.includes("--sweep")) {   // robustness report over unseen random seeds (informational, not pass/fail)
+  console.log("-- sweep: 20 unseen seeds per scene (single-frame votes) --");
+  const exp = { mustardFieldView: "mustard", wheatFieldView: "wheat", goldenSurface: "none", mustard: "mustard", wheatGreen: "wheat", wheatRipe: "wheat", ripeFieldFar: "none", youngGreen: "none", distantWheat: "none", yellowObject: "none", mixed: "none", emptyWall: "none" };
+  for (const [k, w] of Object.entries(exp)) { const t = {}; for (let s = 20; s < 40; s++) { const v = CR.analyzeFrame(scenes[k](s)).vote; t[v] = (t[v] || 0) + 1; } console.log(`  ${k.padEnd(14)} want ${w.padEnd(8)} ${JSON.stringify(t)}`); }
+}
+console.log(`\n${pass} passed, ${fail} failed`);
+process.exit(fail ? 1 : 0);

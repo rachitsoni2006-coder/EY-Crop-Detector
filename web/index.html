@@ -1,0 +1,920 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Agricultural Land Classification – Math Dashboard (offline)</title>
+<style>
+:root{--g:#2f5d2f;--bg:#eef2ec;--ink:#1d2a1d;--mut:#6b7a6b;--line:#e1e6df}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--ink);font-size:14px}
+header{background:linear-gradient(120deg,#244a24,#3f7a3f);color:#fff;padding:12px 18px}
+header h1{margin:0;font-size:1.1rem}header small{opacity:.85}
+main{max-width:1320px;margin:auto;padding:12px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:12px}
+@media(max-width:950px){main{grid-template-columns:1fr}}
+.card{background:#fff;border-radius:14px;padding:14px;box-shadow:0 1px 4px #0002}
+.card h2{margin:0 0 8px;font-size:.92rem;color:var(--g)}
+.full{grid-column:1/-1}
+.drop{display:block;border:2px dashed #8fae8f;border-radius:12px;padding:22px;text-align:center;cursor:pointer;background:#f8fbf7}
+.drop.over{background:#e5f3e1}.drop input{display:none}
+#stage{position:relative;line-height:0;margin-top:10px;border-radius:10px;overflow:hidden;background:#111;display:none}
+#stage canvas{width:100%;height:auto;display:block}#ov{position:absolute;left:0;top:0;cursor:ns-resize}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px;font-size:.82rem}
+button,select,input[type=text]{font:inherit;border:1px solid var(--line);background:#f4f7f3;border-radius:8px;padding:5px 9px}
+button{cursor:pointer}button.on,button.pri{background:var(--g);color:#fff;border-color:var(--g)}
+.hint{font-size:.75rem;color:var(--mut)}
+.res{font-size:1.25rem;font-weight:800;padding:12px;border-radius:10px;margin-bottom:8px}
+.c-crop{background:#d8f0d2}.c-nsc{background:#f3e3c4}.c-non{background:#dcdcdc}.c-unc{background:#f6d4d4}
+.pb{margin:5px 0;font-size:.85rem}.pb div{height:13px;border-radius:7px;background:#e3e8e1;overflow:hidden}.pb span{display:block;height:100%}
+.note{font-size:.74rem;color:#7a3b00;background:#fff3e0;border-radius:8px;padding:8px;margin-top:8px;line-height:1.4}
+.warn{font-size:.78rem;color:#8a1c1c;background:#fde8e8;border-radius:8px;padding:6px 8px;margin-top:6px}
+.ok{color:#1b7a2a}.bad{color:#b03a2e}
+table{width:100%;border-collapse:collapse;font-size:.8rem}th,td{padding:3px 6px;border-bottom:1px solid var(--line);text-align:right;font-variant-numeric:tabular-nums}
+th:first-child,td:first-child{text-align:left}th{color:var(--mut);position:sticky;top:0;background:#fff}
+.tw{max-height:420px;overflow:auto}
+.tabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}.tabs button{border-radius:20px}
+.pane{display:none}.pane.on{display:block}
+details{border:1px solid var(--line);border-radius:10px;margin:6px 0;padding:4px 10px}summary{cursor:pointer;font-weight:600;color:var(--g);padding:4px 0}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+@media(max-width:700px){.grid2,.grid3{grid-template-columns:1fr}}
+canvas.ch{width:100%;height:150px;display:block}
+.lg{font-size:.74rem;color:var(--mut);margin:0 0 3px}
+.sw{display:inline-block;width:52px;height:34px;border-radius:6px;margin:3px;color:#fff;font-size:.7rem;text-align:center;line-height:34px;text-shadow:0 0 3px #000}
+.stage-list li{margin:2px 0}
+.small{font-size:.76rem;color:var(--mut)}
+.busy{position:fixed;inset:0;background:#fff9;display:none;align-items:center;justify-content:center;font-weight:700;z-index:9}
+
+.ztab{width:100%;border-collapse:collapse;font-size:.82rem;margin:.3rem 0}.ztab th,.ztab td{border-bottom:1px solid #e3e8e0;padding:3px 6px;text-align:right}.ztab th:first-child,.ztab td:first-child{text-align:left}
+.zN{color:#1d7a2e;font-weight:700}.zM{color:#b36b00;font-weight:700}.zF{color:#b03030;font-weight:700}
+#zctl{margin:.4rem 0;font-size:.82rem}#zctl input[type=number]{width:60px}#zctl label{margin-right:10px;white-space:nowrap}
+#lv_msg:empty{display:none}
+</style>
+</head>
+<body>
+<div class="busy" id="busy">Working…</div>
+<header><h1>Agricultural Land Classification – Mathematical Dashboard</h1>
+</header>
+<main>
+<!-- ===== LIVE WHEAT / MUSTARD CHECK (added; rules in crop_rules.js, capture in live.js) ===== -->
+<section class="card full" id="live">
+ <h2>Live crop check – wheat vs mustard (deterministic rules, no training, offline)</h2>
+ <div class="grid2">
+  <div>
+   <div id="lv_stage" style="position:relative;line-height:0;border-radius:10px;overflow:hidden;background:#111;min-height:160px">
+    <video id="lv_video" playsinline muted style="width:100%;height:auto;display:block"></video>
+    <canvas id="lv_ov" style="position:absolute;left:0;top:0;width:100%;height:100%"></canvas>
+    <div id="lv_hint" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;color:#ccc;line-height:1.5;padding:20px;pointer-events:none">Camera preview<br><small>Click <b>Start camera</b> below, or play a clip from “Test on recorded footage”</small></div>
+   </div>
+   <div class="row">
+    <button id="lv_cam" class="pri">Start camera</button><button id="lv_stop">Stop</button>
+    <label>Analyse <select id="lv_fps"><option value="3">3</option><option value="5" selected>5</option><option value="8">8</option></select> frames/s</label>
+    <label><input type="checkbox" id="lv_show" checked> show detections</label>
+   </div>
+   <div id="lv_msg" class="warn"></div>
+  </div>
+  <div>
+   <div id="lv_label" class="res c-unc">Uncertain</div>
+   <p id="lv_reason" style="font-size:1rem;margin:4px 0 10px"></p>
+   <p class="small" id="lv_dbg" style="font-family:ui-monospace,monospace;word-break:break-word"></p>
+   <div class="row"><label>Declared crop (optional, review demo) <select id="lv_decl"><option value="">–</option><option>wheat</option><option>mustard</option><option>saffron</option><option>rice</option></select></label> <b id="lv_decl_out"></b></div>
+   <details><summary>Test on recorded footage (same rules)</summary>
+    <div class="row"><label>Play a clip live: <input type="file" id="lv_clip" accept="video/*"></label></div>
+    <div class="row"><label>Scan a clip frame-by-frame: <input type="file" id="lv_scan" accept="video/*"></label></div>
+    <div class="row"><label>Check images: <input type="file" id="lv_imgs" accept="image/*" multiple></label>
+     <label>or a folder (e.g. test-images): <input type="file" id="lv_dir" webkitdirectory multiple></label>
+     <label>Analyse <select id="lv_region"><option value="field" selected>field region (below horizon)</option><option value="whole">whole image</option><option value="box">centre box (like live)</option></select></label></div>
+    <div class="row"><button id="lv_csv" style="display:none">Download results CSV</button></div>
+    <div class="tw" id="lv_table"></div>
+    <div id="lv_report"></div>
+   </details>
+   <p class="note">Point the box at a <b>mustard flower</b> or a <b>wheat grain head</b> (close-up), or at a flowering mustard / ripe wheat field (field view). A crop label appears only when 4 of the last 5 analysed frames agree. Rules v<span id="lv_ver"></span> are provisional, hand-set thresholds tested only on synthetic frames – not a calibrated probability. Early green growth, non-flowering mustard, mixed scenes, glare and motion blur are expected to stay <i>Uncertain</i>. A mismatch with a declaration is a reason to review the evidence, not proof of fraud. Frames are analysed in memory and never stored.</p>
+  </div>
+ </div>
+</section>
+<section class="card">
+ <label class="drop" id="drop"><input type="file" id="file" accept="image/*"><b>Drop a field photo here or click to choose</b><br><span class="small">(on a phone this can open the camera)</span></label>
+ <div id="stage"><canvas id="cv"></canvas><canvas id="ov"></canvas></div>
+ <div class="row" id="ctl" style="display:none">
+  <label><input type="checkbox" id="showroi" checked> show field region (ROI)</label>
+  <label><input type="checkbox" id="showzones" checked> show Near / Middle / Far zones</label>
+  <label><input type="checkbox" id="showexcl" checked> show excluded background</label>
+  <span class="hint">Drag the yellow line up/down to move the horizon; the numbers recompute when you release.</span>
+ </div>
+ <details id="zctl" style="display:none"><summary><b>Field ROI, horizon and zone settings (all adjustable)</b></summary>
+  <p><label>Horizon row (% of image height) <input type="number" id="zhy" min="0" max="90" step="1"></label> <button id="zauto" type="button">Auto-detect</button>
+   <span class="hint">Everything above this line is background (sky / trees / buildings) and never counts. Automatic detection = sky + dark tree-canopy band at the top of the frame.</span></p>
+  <p><label>Near zone = lowest <input type="number" id="znear" value="50" min="20" max="80"> % of the ROI</label>
+   <label>Middle zone = next <input type="number" id="zmid" value="30" min="10" max="60"> %</label> <span class="hint">Far zone = the remainder at the top of the ROI.</span></p>
+  <p><label>Weight near <input type="number" id="zwn" value="70" min="0" max="100"> %</label><label>middle <input type="number" id="zwm" value="25" min="0" max="100"> %</label><label>far <input type="number" id="zwf" value="5" min="0" max="100"> %</label>
+   <span class="hint">Normalised to sum to 100 %.</span></p>
+  <p><label>Perspective exponent γ <input type="number" id="zgam" value="2" min="0" max="4" step="0.5"></label>
+   <label><input type="checkbox" id="zrel"> multiply weights by perspective reliability ρ = (mean depth)<sup>γ</sup></label>
+   <button id="zapply" type="button">Apply &amp; recompute</button></p>
+ </details>
+ <div class="hint" id="roiinfo"></div>
+</section>
+<section class="card">
+ <h2>Result</h2><div id="wm_out"></div>
+ <div id="result" class="small">Upload a photo to see the classification and every parameter.</div>
+</section>
+<section class="card full">
+ <div class="tabs" id="tabs">
+  <button data-p="p_android" class="on">Result table</button><button data-p="p_params">All parameters</button><button data-p="p_charts">Charts</button>
+  <button data-p="p_ref">Reference A vs B</button><button data-p="p_sens">Sensitivity</button><button data-p="p_train">Training &amp; validation</button><button data-p="p_method">Method notes</button>
+ </div>
+ <div class="pane on" id="p_android"><div class="tw"><table id="android"></table></div><div class="row"><button class="pri" id="dlcsv">Download this photo's analysis (CSV)</button></div></div>
+ <div class="pane" id="p_params"><div id="params" class="small">No photo yet.</div></div>
+ <div class="pane" id="p_charts">
+  <div class="grid3">
+   <div><p class="lg">RGB histogram (ROI)</p><canvas class="ch" id="h_rgb"></canvas></div>
+   <div><p class="lg">Hue histogram (saturation-weighted, 0–360°)</p><canvas class="ch" id="h_hue"></canvas></div>
+   <div><p class="lg">Saturation (blue) &amp; Value (grey) histograms</p><canvas class="ch" id="h_sv"></canvas></div>
+   <div><p class="lg">CIELAB a* (green–red) &amp; b* (blue–yellow)</p><canvas class="ch" id="h_ab"></canvas></div>
+   <div><p class="lg">ExG pixel distribution (red = adaptive Otsu split)</p><canvas class="ch" id="h_exg"></canvas></div>
+   <div><p class="lg">Gray-level histogram</p><canvas class="ch" id="h_gray"></canvas></div>
+   <div><p class="lg">GLCM (d=1, 32 levels) – brighter = more frequent</p><canvas class="ch" id="h_glcm"></canvas></div>
+   <div><p class="lg">Uniform LBP histogram</p><canvas class="ch" id="h_lbp"></canvas></div>
+   <div><p class="lg">Gabor energy (λ fine / λ coarse × 0°,45°,90°,135°)</p><canvas class="ch" id="h_gab"></canvas></div>
+  </div>
+  <p class="lg" style="margin-top:10px">Dominant colour clusters (k-means, k=4)</p><div id="swatches"></div>
+  <p class="lg" style="margin-top:10px">Spatial vegetation (ExG &amp; green share) in the top / middle / bottom third of the field region</p><canvas class="ch" id="h_sp" style="height:130px"></canvas>
+ </div>
+ <div class="pane" id="p_ref">
+  <p class="small">Load the two reference photographs (e.g. A = standing wheat, B = harvested field). Each is analysed with exactly the same procedure and nothing is hard-coded.</p>
+  <div class="row"><label>A: <input type="file" id="refA" accept="image/*"></label><label>B: <input type="file" id="refB" accept="image/*"></label><span id="refmsg" class="small"></span></div>
+  <div id="refout"></div>
+ </div>
+ <div class="pane" id="p_sens">
+  <p class="small">Re-runs the full analysis on the current photo after changing exposure, white balance and shading, and shows how much the result moves.</p>
+  <div class="row"><button class="pri" id="runsens">Run sensitivity test</button><span id="sensmsg" class="small"></span></div><div id="sensout"></div>
+ </div>
+ <div class="pane" id="p_train">
+  <p class="small"><b>This is where the classifier gets its weights.</b> Add photos with their true class (and a field/location ID so photos of the same field never end up in both training and testing). The dashboard then trains and cross-validates four mathematical models in your browser. Until a model is trained, the result uses an <b>untrained heuristic</b> that is not validated.</p>
+  <div class="row">
+   <label>True class <select id="tlabel"><option value="crop">Crop present</option><option value="harvested">No standing crop – harvested</option><option value="fallow">No standing crop – fallow</option><option value="nonag">Non-agricultural</option></select></label>
+   <label>Field/location ID <input type="text" id="tgroup" placeholder="e.g. village1_plot3" size="16"></label>
+   <label>Region <input type="text" id="treg" placeholder="e.g. Haryana" size="9"></label>
+   <label>Season <select id="tsea"><option value="">–</option><option>Kharif</option><option>Rabi</option><option>Zaid</option></select></label>
+  </div>
+  <div class="row"><button class="pri" id="addcur">Add current photo to training set</button>
+   <label>or add many photos: <input type="file" id="addmany" accept="image/*" multiple></label>
+   <label><input type="checkbox" id="autogrp" checked> if no ID typed, group by file name (strips trailing _1, _2…)</label></div>
+  <div class="row"><button id="trainbtn" class="pri">Train &amp; cross-validate</button><button id="expbtn">Export samples+model (JSON)</button><label>Import: <input type="file" id="impfile" accept=".json"></label><button id="clrbtn">Clear all</button>
+   <label>Target accuracy on accepted photos <input type="text" id="tgt" value="0.90" size="4"></label></div>
+  <div id="trainmsg" class="small" style="margin:6px 0"></div>
+  <div id="trainout"></div>
+  <details><summary>Training samples</summary><div class="tw" id="samples"></div></details>
+ </div>
+ <div class="pane" id="p_method"><div id="methodtxt" class="small"></div></div>
+</section>
+</main>
+<script>
+"use strict";
+/* ===================================================================
+   1. PRE-PROCESSING: per-pixel colour spaces and indices
+   =================================================================== */
+const E6=1e-6;
+function prepare(d,w,h){
+ const n=w*h,P={w,h,n},A=()=>new Float32Array(n);
+ P.R=A();P.G=A();P.B=A();P.H=A();P.S=A();P.V=A();P.L=A();P.a=A();P.b=A();P.exg=A();P.exr=A();P.exgr=A();P.gli=A();P.vari=A();
+ P.gray=new Uint8Array(n);P.sky=new Uint8Array(n);P.bad=new Uint8Array(n);
+ const lin=c=>c<=0.04045?c/12.92:Math.pow((c+0.055)/1.055,2.4),f_=t=>t>0.008856?Math.cbrt(t):7.787*t+16/116;
+ const lim=Math.trunc(0.55*h);
+ for(let i=0;i<n;i++){
+  const r8=d[4*i],g8=d[4*i+1],b8=d[4*i+2],r=Math.fround(r8/255),g=Math.fround(g8/255),b=Math.fround(b8/255);
+  P.R[i]=r;P.G[i]=g;P.B[i]=b;
+  const mx=Math.max(r,g,b),mn=Math.min(r,g,b),df=mx-mn;P.V[i]=mx;P.S[i]=mx>0?df/mx:0;
+  let hu=0;if(df>0){if(mx===r)hu=60*(g-b)/df;else if(mx===g)hu=60*(b-r)/df+120;else hu=60*(r-g)/df+240;if(hu<0)hu+=360;}P.H[i]=hu;
+  P.gray[i]=(r8*4899+g8*9617+b8*1868+8192)>>14;
+  const lr=lin(r),lg=lin(g),lb=lin(b),X=(0.412453*lr+0.357580*lg+0.180423*lb)/0.950456,Y=0.212671*lr+0.715160*lg+0.072169*lb,Z=(0.019334*lr+0.119193*lg+0.950227*lb)/1.088754,fy=f_(Y);
+  P.L[i]=Y>0.008856?116*fy-16:903.3*Y;P.a[i]=500*(f_(X)-fy);P.b[i]=200*(fy-f_(Z));     // conventional CIELAB (D65), not OpenCV 8-bit encoding
+  const t=r+g+b+E6,rr=r/t,gg=g/t,bb=b/t;
+  P.exg[i]=2*gg-rr-bb;P.exr[i]=1.4*rr-gg;P.exgr[i]=P.exg[i]-P.exr[i];
+  P.gli[i]=(2*g-r-b)/(2*g+r+b+E6);P.vari[i]=Math.max(-1,Math.min(1,(g-r)/(g+r-b+E6)));
+  const v=mx,s=P.S[i],y=(i/w)|0;
+  const sk=(y<lim)&&(((b>r+.03)&&(b>=g-.02)&&v>.45&&s<.6)||(v>.85&&s<.12));
+  P.sky[i]=sk?1:0;P.bad[i]=((v<.05)||(v>.98&&s<.08))?1:0;
+ }
+ return P;
+}
+/* Separate sky / tree-or-building band / field: sky = rule above; the band below the sky ends at the
+   strongest brightness step (row-mean V) – adjustable by the user. */
+function detectHorizon(P){
+ const {w,h,sky,V}=P;let ys=0;
+ while(ys<h*0.6){let c=0;for(let x=0;x<w;x++)c+=sky[ys*w+x];if(c/w>0.5)ys++;else break;}
+ const rv=new Float32Array(h);for(let y=0;y<h;y++){let s=0;for(let x=0;x<w;x++)s+=V[y*w+x];rv[y]=s/w;}
+ const k=4,sm=new Float32Array(h);for(let y=0;y<h;y++){let s=0,c=0;for(let j=-k;j<=k;j++){const q=y+j;if(q>=0&&q<h){s+=rv[q];c++;}}sm[y]=s/c;}
+ let hy=ys,best=0;
+ if(ys>h*0.03){for(let y=ys+4;y<Math.floor(h*0.65);y++){const d=Math.abs(sm[Math.min(h-1,y+4)]-sm[y-4]);if(d>best){best=d;hy=y;}}
+  hy=best>0.04?hy+3:ys;}
+ return {skyBottom:ys,hy};
+}
+function buildMask(P,hy){
+ const {w,h,n}=P,v=new Uint8Array(n);let c=0;
+ for(let y=hy;y<h;y++)for(let x=0;x<w;x++){const i=y*w+x;if(!P.bad[i]&&!P.sky[i]){v[i]=1;c++;}}
+ let fb=0;if(c<0.08*n){fb=1;c=0;for(let i=0;i<n;i++){if(!P.bad[i]){v[i]=1;c++;}else v[i]=0;}}
+ return {valid:v,count:c,fallback:fb};
+}
+/* ===================================================================
+   2. FEATURE MATHS
+   =================================================================== */
+function mom(arr,mask,sc){sc=sc||1;let n=0;for(let i=0;i<mask.length;i++)if(mask[i])n++;
+ const v=new Float32Array(n);let k=0,s=0;for(let i=0;i<mask.length;i++)if(mask[i]){const x=arr[i]*sc;v[k++]=x;s+=x;}
+ const mean=s/n;let m2=0,m3=0,m4=0;for(let i=0;i<n;i++){const d=v[i]-mean,d2=d*d;m2+=d2;m3+=d2*d;m4+=d2*d2;}
+ m2/=n;m3/=n;m4/=n;const sd=Math.sqrt(m2);const skew=sd<1e-9?0:m3/(sd*sd*sd),kurt=sd<1e-9?0:m4/(m2*m2)-3;
+ v.sort();const med=n%2?v[n>>1]:(v[n/2-1]+v[n/2])/2;
+ return {mean,median:med,std:sd,var:m2,skew,kurt,n,sorted:v};}
+function hist(arr,mask,bins,lo,hi,wts){const h=new Float64Array(bins);let t=0;
+ for(let i=0;i<mask.length;i++)if(mask[i]){let b=Math.floor((arr[i]-lo)/(hi-lo)*bins);b=b<0?0:b>=bins?bins-1:b;const w=wts?wts[i]:1;h[b]+=w;t+=w;}
+ for(let b=0;b<bins;b++)h[b]/=(t||1);return h;}
+function entropy(p){let e=0;for(const x of p)if(x>0)e-=x*Math.log2(x);return e;}
+function otsu(h){ // h: normalised histogram -> bin index of threshold
+ let sum=0;for(let i=0;i<h.length;i++)sum+=i*h[i];let wB=0,sB=0,best=0,th=0;
+ for(let i=0;i<h.length;i++){wB+=h[i];if(wB<=0)continue;const wF=1-wB;if(wF<=0)break;sB+=i*h[i];const mB=sB/wB,mF=(sum-sB)/wF,v=wB*wF*(mB-mF)*(mB-mF);if(v>best){best=v;th=i;}}
+ return th;}
+function glcm(q,mask,w,h,d,L){const P=new Float64Array(L*L);
+ const offs=[[0,d],[-d,d],[-d,0],[-d,-d]];
+ for(const [dy,dx] of offs){for(let y=0;y<h;y++){const y2=y+dy;if(y2<0||y2>=h)continue;for(let x=0;x<w;x++){const x2=x+dx;if(x2<0||x2>=w)continue;const i=y*w+x,j=y2*w+x2;if(mask[i]&&mask[j]){P[q[i]*L+q[j]]++;P[q[j]*L+q[i]]++;}}}}
+ let s=0;for(const v of P)s+=v;if(s>0)for(let i=0;i<P.length;i++)P[i]/=s;
+ let con=0,dis=0,hom=0,en=0,mi=0,mj=0,ent=0;
+ for(let i=0;i<L;i++)for(let j=0;j<L;j++){const p=P[i*L+j];if(!p)continue;const df=i-j;con+=p*df*df;dis+=p*Math.abs(df);hom+=p/(1+df*df);en+=p*p;mi+=p*i;mj+=p*j;ent-=p*Math.log2(p);}
+ let si=0,sj=0,cr=0;for(let i=0;i<L;i++)for(let j=0;j<L;j++){const p=P[i*L+j];si+=p*(i-mi)*(i-mi);sj+=p*(j-mj)*(j-mj);cr+=p*(i-mi)*(j-mj);}
+ const corr=si*sj>1e-12?cr/Math.sqrt(si*sj):0;
+ return {contrast:con/((L-1)*(L-1)),dissim:dis/(L-1),homog:hom,energy:Math.sqrt(en),corr,entropy:ent,P};}
+function lbpUniform(gray,w,h,mask){const hs=new Float64Array(10);let t=0;
+ for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){const i=y*w+x;if(!mask[i])continue;const c=gray[i];
+  const nb=[gray[i-w-1],gray[i-w],gray[i-w+1],gray[i+1],gray[i+w+1],gray[i+w],gray[i+w-1],gray[i-1]];
+  const bits=nb.map(v=>v>=c?1:0);let tr=0,ones=0;for(let k=0;k<8;k++){tr+=bits[k]!==bits[(k+1)&7]?1:0;ones+=bits[k];}
+  hs[tr<=2?ones:9]++;t++;}
+ for(let k=0;k<10;k++)hs[k]/=(t||1);return hs;}
+/* Canny (OpenCV-style: 5x5 Gaussian, un-normalised Sobel, L1 magnitude, thresholds 0.66*median / 1.33*median) */
+function canny(gray,w,h,mask){
+ const n=w*h,bl=new Float32Array(n),k=[1,4,6,4,1];
+ const tmp=new Float32Array(n);
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){let s=0;for(let j=-2;j<=2;j++){const xx=Math.min(w-1,Math.max(0,x+j));s+=k[j+2]*gray[y*w+xx];}tmp[y*w+x]=s/16;}
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){let s=0;for(let j=-2;j<=2;j++){const yy=Math.min(h-1,Math.max(0,y+j));s+=k[j+2]*tmp[yy*w+x];}bl[y*w+x]=s/16;}
+ const vals=[];for(let i=0;i<n;i+=3)if(mask[i])vals.push(bl[i]);vals.sort((a,b)=>a-b);const med=vals.length?vals[vals.length>>1]:128;
+ const lo=Math.max(0,0.66*med),hi=Math.min(255,1.33*med)+1;
+ const gx=new Float32Array(n),gy=new Float32Array(n),mg=new Float32Array(n);
+ for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){const i=y*w+x;
+  gx[i]=(bl[i-w+1]+2*bl[i+1]+bl[i+w+1])-(bl[i-w-1]+2*bl[i-1]+bl[i+w-1]);
+  gy[i]=(bl[i+w-1]+2*bl[i+w]+bl[i+w+1])-(bl[i-w-1]+2*bl[i-w]+bl[i-w+1]);mg[i]=Math.abs(gx[i])+Math.abs(gy[i]);}
+ const st=new Uint8Array(n);const stack=[];
+ for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){const i=y*w+x,m=mg[i];if(m<lo)continue;
+  const ax=Math.abs(gx[i]),ay=Math.abs(gy[i]);let a,b;
+  if(ay<=ax*0.4142){a=mg[i-1];b=mg[i+1];}else if(ay>=ax*2.4142){a=mg[i-w];b=mg[i+w];}
+  else if(gx[i]*gy[i]>0){a=mg[i-w-1];b=mg[i+w+1];}else{a=mg[i-w+1];b=mg[i+w-1];}
+  if(m>a&&m>=b){if(m>hi){st[i]=2;stack.push(i);}else st[i]=1;}}
+ while(stack.length){const i=stack.pop();for(const o of [-w-1,-w,-w+1,-1,1,w-1,w,w+1]){const j=i+o;if(st[j]===1){st[j]=2;stack.push(j);}}}
+ let e=0,c=0;for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){const i=y*w+x;if(!mask[i])continue;c++;if(st[i]===2)e++;}
+ return c?e/c:0;}
+function gabor(P,valid){
+ const w2=P.w>>1,h2=P.h>>1,g2=new Float32Array(w2*h2),m2=new Uint8Array(w2*h2);let s=0,c=0;
+ for(let y=0;y<h2;y++)for(let x=0;x<w2;x++){const i=2*y*P.w+2*x,v=(P.gray[i]+P.gray[i+1]+P.gray[i+P.w]+P.gray[i+P.w+1])/1020;g2[y*w2+x]=v;
+  if(valid[i]&&valid[i+1]&&valid[i+P.w]&&valid[i+P.w+1]){m2[y*w2+x]=1;s+=v;c++;}}
+ const mean=c?s/c:0;for(let i=0;i<g2.length;i++)g2[i]-=mean;
+ const out={},R=5;
+ for(const lam of [3,6]){for(const th of [0,45,90,135]){
+   const t=th*Math.PI/180,sig=0.56*lam,ker=new Float32Array((2*R+1)*(2*R+1));let ks=0;
+   for(let j=-R;j<=R;j++)for(let i=-R;i<=R;i++){const xp=i*Math.cos(t)+j*Math.sin(t),yp=-i*Math.sin(t)+j*Math.cos(t);
+    const v=Math.exp(-(xp*xp+0.25*yp*yp)/(2*sig*sig))*Math.cos(2*Math.PI*xp/lam);ker[(j+R)*(2*R+1)+i+R]=v;ks+=v;}
+   const mk=ks/ker.length;for(let i=0;i<ker.length;i++)ker[i]-=mk;
+   let e=0,cn=0;for(let y=R;y<h2-R;y+=1)for(let x=R;x<w2-R;x+=1){if(!m2[y*w2+x])continue;let a=0;
+    for(let j=-R;j<=R;j++){const row=(y+j)*w2+x,kr=(j+R)*(2*R+1)+R;for(let i=-R;i<=R;i++)a+=g2[row+i]*ker[kr+i];}
+    e+=Math.abs(a);cn++;}
+   out[lam+"_"+th]=cn?e/cn:0;}}
+ return out;}
+function kmeans(P,valid,K){
+ const idx=[];for(let i=0;i<P.n;i++)if(valid[i])idx.push(i);const step=Math.max(1,Math.floor(idx.length/4000)),pts=[];
+ for(let j=0;j<idx.length;j+=step){const i=idx[j];pts.push([P.R[i]*255,P.G[i]*255,P.B[i]*255]);}
+ const d2=(a,b)=>(a[0]-b[0])**2+(a[1]-b[1])**2+(a[2]-b[2])**2;
+ const cen=[pts[0].slice()];while(cen.length<K){let bi=0,bd=-1;for(let i=0;i<pts.length;i++){let md=1e18;for(const c of cen)md=Math.min(md,d2(pts[i],c));if(md>bd){bd=md;bi=i;}}cen.push(pts[bi].slice());}
+ let asg=new Int32Array(pts.length);
+ for(let it=0;it<12;it++){for(let i=0;i<pts.length;i++){let bk=0,bd=1e18;for(let k=0;k<K;k++){const d=d2(pts[i],cen[k]);if(d<bd){bd=d;bk=k;}}asg[i]=bk;}
+  const sm=cen.map(()=>[0,0,0,0]);for(let i=0;i<pts.length;i++){const s=sm[asg[i]];s[0]+=pts[i][0];s[1]+=pts[i][1];s[2]+=pts[i][2];s[3]++;}
+  for(let k=0;k<K;k++)if(sm[k][3])cen[k]=[sm[k][0]/sm[k][3],sm[k][1]/sm[k][3],sm[k][2]/sm[k][3]];}
+ const cnt=new Array(K).fill(0);for(const a of asg)cnt[a]++;
+ return cen.map((c,k)=>({rgb:c.map(Math.round),pct:cnt[k]/pts.length*100})).sort((a,b)=>b.pct-a.pct);}
+
+function features(P,valid,hy){
+ const {w,h,n}=P,rows=[],F={},aux={};
+ const def=(g,k,label,v,dec=3,train=true)=>{if(!isFinite(v))v=0;F[k]=v;rows.push({g,k,label,v,dec,train});};
+ let m=0;for(let i=0;i<n;i++)if(valid[i])m++;
+ if(m<50)return null;
+ let skyN=0;for(let i=0;i<n;i++)skyN+=P.sky[i];
+ def("Region","q_roi_frac","Field region (ROI) share of image",m/n,3);
+ def("Region","q_sky_frac","Sky share of image",skyN/n,3);
+ def("Region","q_horizon","Horizon row (fraction of height)",hy/h,3);
+ {let pe=0;for(let i=0;i<n;i++)if(valid[i]&&P.exg[i]>0)pe++;def("Region","zn_exg_pos","Positive-ExG pixel share",pe/m,3,false);}
+ /* A. RGB */
+ const mm={};
+ [["R","r"],["G","g"],["B","b"]].forEach(([c,s])=>{const o=mom(P[c],valid,255);mm[s]=o;
+  def("RGB","rgb_"+s+"_mean","Mean "+c,o.mean,2);def("RGB","rgb_"+s+"_median","Median "+c,o.median,2);def("RGB","rgb_"+s+"_std","Std "+c,o.std,2);
+  def("RGB","rgb_"+s+"_var","Variance "+c,o.var,1,false);def("RGB","rgb_"+s+"_skew","Skewness "+c,o.skew,3);def("RGB","rgb_"+s+"_kurt","Excess kurtosis "+c,o.kurt,3);});
+ def("RGB","rgb_gb_ratio","Green/Blue ratio (of means)",mm.g.mean/(mm.b.mean+E6),3);
+ def("RGB","rgb_rg_ratio","Red/Green ratio (of means)",mm.r.mean/(mm.g.mean+E6),3);
+ def("RGB","rgb_intensity","Colour intensity (R+G+B)/3",(mm.r.mean+mm.g.mean+mm.b.mean)/3,2);
+ {const cnt=new Float64Array(64);let t=0;for(let i=0;i<n;i++)if(valid[i]){const q=Math.min(3,(P.R[i]*4)|0)*16+Math.min(3,(P.G[i]*4)|0)*4+Math.min(3,(P.B[i]*4)|0);cnt[q]++;t++;}
+  let mx=0;for(const c of cnt)mx=Math.max(mx,c);def("RGB","rgb_dominant_pct","Dominant colour bin share (%)",mx/t*100,1);}
+ aux.hRGB=[hist(P.R,valid,32,0,1),hist(P.G,valid,32,0,1),hist(P.B,valid,32,0,1)];
+ aux.km=kmeans(P,valid,4);
+ /* B. HSV */
+ {let sc=0,ss=0,sw=0,sS=0,sV=0,s2S=0,s2V=0,gp=0,bp=0,lp=0,dp=0;
+  for(let i=0;i<n;i++)if(valid[i]){const s=P.S[i],v=P.V[i],th=P.H[i]*Math.PI/180;sc+=s*Math.cos(th);ss+=s*Math.sin(th);sw+=s;sS+=s;sV+=v;s2S+=s*s;s2V+=v*v;
+   const hu=P.H[i];if(hu>=70&&hu<=170&&s>=.15&&v>=.10)gp++;if(hu>=10&&hu<70&&s>=.12)bp++;if(s<.12)lp++;if(v<.25)dp++;}
+  const C=sc/(sw+E6),S_=ss/(sw+E6),Rb=Math.hypot(C,S_);
+  def("HSV","hsv_hue_mean","Mean Hue (° , S-weighted circular)",((Math.atan2(S_,C)*180/Math.PI)%360+360)%360,1);
+  def("HSV","hsv_hue_std","Hue circular std (°)",Math.sqrt(-2*Math.log(Math.max(1e-6,Rb)))*180/Math.PI,1);
+  def("HSV","hsv_hue_conc","Hue concentration (0–1)",Rb,3);
+  def("HSV","hsv_sat_mean","Mean Saturation",sS/m,3);def("HSV","hsv_sat_std","Saturation std",Math.sqrt(Math.max(0,s2S/m-(sS/m)**2)),3);
+  def("HSV","hsv_sat_var","Saturation variance",Math.max(0,s2S/m-(sS/m)**2),4,false);
+  def("HSV","hsv_val_mean","Mean Value",sV/m,3);def("HSV","hsv_val_std","Value std",Math.sqrt(Math.max(0,s2V/m-(sV/m)**2)),3);
+  def("HSV","hsv_val_var","Value variance",Math.max(0,s2V/m-(sV/m)**2),4,false);
+  def("HSV","hsv_green_pct","Green-like pixels, fixed hue 70–170° (%)",gp/m*100,1);
+  {let bl=0;for(let i=0;i<n;i++)if(valid[i]&&P.H[i]>=180&&P.H[i]<=260&&P.S[i]>=0.10&&P.V[i]>=0.10)bl++;def("HSV","hsv_blue_pct","Blue-hue pixels, hue 180–260° (%)",bl/m*100,1);}
+  def("HSV","hsv_yb_pct","Yellow/brown pixels, hue 10–70° (%)",bp/m*100,1);
+  def("HSV","hsv_lowsat_pct","Low-saturation (S<0.12) pixels (%)",lp/m*100,1);
+  def("HSV","hsv_shadow_pct","Dark (V<0.25) pixels (%)",dp/m*100,1);}
+ aux.hH=hist(P.H,valid,36,0,360,P.S);aux.hS=hist(P.S,valid,16,0,1);aux.hV=hist(P.V,valid,16,0,1);
+ /* C. CIELAB */
+ {const oL=mom(P.L,valid),oa=mom(P.a,valid),ob=mom(P.b,valid);
+  def("CIELAB","lab_L_mean","Mean L*",oL.mean,2);def("CIELAB","lab_L_std","L* std",oL.std,2);def("CIELAB","lab_L_median","L* median",oL.median,2);
+  def("CIELAB","lab_a_mean","Mean a*",oa.mean,2);def("CIELAB","lab_a_std","a* std",oa.std,2);def("CIELAB","lab_a_median","a* median",oa.median,2);
+  def("CIELAB","lab_b_mean","Mean b*",ob.mean,2);def("CIELAB","lab_b_std","b* std",ob.std,2);def("CIELAB","lab_b_median","b* median",ob.median,2);
+  let ch=0,de=0,de2=0;for(let i=0;i<n;i++)if(valid[i]){ch+=Math.hypot(P.a[i],P.b[i]);const d=Math.sqrt((P.L[i]-oL.mean)**2+(P.a[i]-oa.mean)**2+(P.b[i]-ob.mean)**2);de+=d;de2+=d*d;}
+  def("CIELAB","lab_chroma_mean","Mean chroma √(a*²+b*²)",ch/m,2);
+  def("CIELAB","lab_dE_mean","Euclidean colour distance ΔE76 to ROI mean (mean)",de/m,2);
+  def("CIELAB","lab_dE_std","ΔE76 to ROI mean (std)",Math.sqrt(Math.max(0,de2/m-(de/m)**2)),2);}
+ aux.hA=hist(P.a,valid,32,-60,60);aux.hB=hist(P.b,valid,32,-60,60);
+ /* D. vegetation indices */
+ aux.pix={};
+ [["exg","ExG"],["exr","ExR"],["exgr","ExG-ExR"],["gli","GLI"],["vari","VARI"]].forEach(([k,nm])=>{
+  const o=mom(P[k],valid);aux.pix[k]={mean:o.mean,std:o.std};
+  def("Vegetation indices","vi_"+k+"_mean","Mean "+nm,o.mean,4);def("Vegetation indices","vi_"+k+"_median","Median "+nm,o.median,4);def("Vegetation indices","vi_"+k+"_std",nm+" std",o.std,4);
+  let pos=0;for(let i=0;i<n;i++)if(valid[i]&&P[k][i]>0)pos++;def("Vegetation indices","vi_"+k+"_pos","Positive-"+nm+" pixels (%)",pos/m*100,1);
+  const lo=o.sorted[Math.floor(o.sorted.length*0.005)],hi=o.sorted[Math.floor(o.sorted.length*0.995)];
+  const hh=hist(P[k],valid,128,lo,hi+1e-9),ti=otsu(hh);const thr=lo+(ti+0.5)/128*(hi-lo);let cv=0;for(let i=0;i<n;i++)if(valid[i]&&P[k][i]>thr)cv++;
+  def("Vegetation indices","vi_"+k+"_cov","Vegetation coverage, adaptive Otsu split of "+nm+" (%)",cv/m*100,1);
+  if(k==="exg"){aux.exgThr=thr;}});
+ aux.hExg=hist(P.exg,valid,40,-0.5,1.0);
+ {let sR=0,sG=0,sB=0;for(let i=0;i<n;i++)if(valid[i]){sR+=P.R[i];sG+=P.G[i];sB+=P.B[i];}sR/=m;sG/=m;sB/=m;let s=0;
+  for(let i=0;i<n;i++)if(valid[i]){const r=P.R[i]/sR,g=P.G[i]/sG,b=P.B[i]/sB,t=r+g+b;s+=(2*g-r-b)/t;}
+  def("Vegetation indices","vi_exg_graywold","ExG after gray-world exposure/white-balance normalisation",s/m,4);}
+ /* E. texture */
+ const q=new Uint8Array(n);for(let i=0;i<n;i++)q[i]=P.gray[i]>>3;
+ for(const d of [1,4]){const g=glcm(q,valid,w,h,d,32);const t="GLCM d="+d;
+  def("GLCM",`tx_glcm_contrast_d${d}`,"Contrast (d="+d+", normalised)",g.contrast,5);def("GLCM",`tx_glcm_dissim_d${d}`,"Dissimilarity (d="+d+")",g.dissim,4);
+  def("GLCM",`tx_glcm_homog_d${d}`,"Homogeneity (d="+d+")",g.homog,4);def("GLCM",`tx_glcm_energy_d${d}`,"Energy (d="+d+")",g.energy,4);
+  def("GLCM",`tx_glcm_corr_d${d}`,"Correlation (d="+d+")",g.corr,4);def("GLCM",`tx_glcm_entropy_d${d}`,"Entropy (d="+d+")",g.entropy,3);if(d===1)aux.glcm=g.P;}
+ {const gh=hist(P.gray,valid,64,0,256);aux.hGray=gh;def("Texture","tx_gray_entropy","Grayscale (texture) entropy",entropy(gh),3);}
+ {const lb=lbpUniform(P.gray,w,h,valid);aux.lbp=lb;for(let k=0;k<10;k++)def("Texture","tx_lbp_"+k,"LBP uniform bin "+k,lb[k],4);def("Texture","tx_lbp_entropy","LBP entropy",entropy(lb),3);}
+ {const g=gabor(P,valid);aux.gab=g;for(const lam of [3,6]){const vs=[];for(const th of [0,45,90,135]){def("Texture",`tx_gab_l${lam}_a${th}`,`Gabor energy λ=${lam} θ=${th}°`,g[lam+"_"+th],4);vs.push(g[lam+"_"+th]);}
+   const mx=Math.max(...vs),mn=Math.min(...vs),mean=vs.reduce((a,b)=>a+b,0)/4;def("Texture",`tx_gab_aniso_l${lam}`,`Gabor directionality λ=${lam} (max-min)/mean`,(mx-mn)/(mean+E6),3);}}
+ {let ln=0,ls=0,l2=0,gm=0,gm2=0,st=0,jxx=0,jyy=0,jxy=0,rf=0,rn=0,cf=0,cn=0;const gr=P.gray;
+  for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){const i=y*w+x;if(!valid[i])continue;
+   const lap=gr[i-w]+gr[i+w]+gr[i-1]+gr[i+1]-4*gr[i];ln++;ls+=lap;l2+=lap*lap;
+   const qf=k=>gr[k]/255;
+   const gx=(qf(i-w+1)+2*qf(i+1)+qf(i+w+1))-(qf(i-w-1)+2*qf(i-1)+qf(i+w-1)),gy=(qf(i+w-1)+2*qf(i+w)+qf(i+w+1))-(qf(i-w-1)+2*qf(i-w)+qf(i-w+1));
+   const mg=Math.hypot(gx,gy);gm+=mg;gm2+=mg*mg;if(mg>0.4)st++;jxx+=gx*gx;jyy+=gy*gy;jxy+=gx*gy;
+   if(valid[i-w]){const dv=(gr[i]-gr[i-w])/255;rf+=dv*dv;rn++;}if(valid[i-1]){const dv=(gr[i]-gr[i-1])/255;cf+=dv*dv;cn++;}}
+  def("Texture","tx_lapvar","Laplacian variance",ln?l2/ln-(ls/ln)**2:0,2);
+  def("Texture","tx_grad_mean","Gradient magnitude, Sobel (mean)",ln?gm/ln:0,4);def("Texture","tx_grad_std","Gradient magnitude, Sobel (std)",ln?Math.sqrt(Math.max(0,gm2/ln-(gm/ln)**2)):0,4);
+  def("Texture","tx_sobel_strong","Strong-gradient fraction (Sobel > 0.4)",ln?st/ln:0,4);
+  const RF=Math.sqrt(rn?rf/rn:0),CF=Math.sqrt(cn?cf/cn:0);def("Texture","tx_sf_row","Spatial frequency – row",RF,4);def("Texture","tx_sf_col","Spatial frequency – column",CF,4);def("Texture","tx_sf","Spatial frequency √(RF²+CF²)",Math.hypot(RF,CF),4);
+  const tr=jxx+jyy+E6;def("Texture","tx_coherence","Orientation coherence (structure tensor, 0–1)",Math.sqrt((jxx-jyy)**2+4*jxy*jxy)/tr,3);
+  const th=0.5*Math.atan2(2*jxy,jxx-jyy)*180/Math.PI+90;def("Texture","tx_orient","Dominant line orientation (° from horizontal)",((th%180)+180)%180,1,false);}
+ def("Texture","tx_canny_density","Edge density (Canny, adaptive thresholds)",canny(P.gray,w,h,valid),4);
+ /* spatial distribution inside the ROI */
+ {const rows=h-hy,thirds=[0,1,2].map(t=>[hy+Math.floor(rows*t/3),hy+Math.floor(rows*(t+1)/3)]);aux.sp=[];
+  thirds.forEach(([y0,y1],t)=>{let s=0,c=0,gp=0;for(let y=y0;y<y1;y++)for(let x=0;x<w;x++){const i=y*w+x;if(valid[i]){s+=P.exg[i];c++;if(P.exg[i]>0)gp++;}}
+   const mean=c?s/c:F.vi_exg_mean,gpc=c?gp/c*100:0;aux.sp.push([mean,gpc]);
+   def("Spatial",["sp_exg_top","sp_exg_mid","sp_exg_bottom"][t],"Mean ExG – "+["far (top)","middle","near (bottom)"][t]+" third",mean,4);
+   def("Spatial",["sp_gp_top","sp_gp_mid","sp_gp_bottom"][t],"ExG>0 share – "+["far","middle","near"][t]+" third (%)",gpc,1);});
+  const bl=[],gb=[];for(let by=0;by<4;by++)for(let bx=0;bx<4;bx++){const y0=hy+Math.floor(rows*by/4),y1=hy+Math.floor(rows*(by+1)/4),x0=Math.floor(w*bx/4),x1=Math.floor(w*(bx+1)/4);let s=0,c=0,gp=0,tt=0;
+    for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++){tt++;const i=y*w+x;if(valid[i]){s+=P.exg[i];c++;if(P.exg[i]>0)gp++;}}
+    if(tt&&c/tt>=0.25){bl.push(s/c);gb.push(gp/c);}}
+  const bm=bl.reduce((a,b)=>a+b,0)/(bl.length||1);def("Spatial","sp_block_std","ExG variation between 4×4 blocks (std)",bl.length>1?Math.sqrt(bl.reduce((a,b)=>a+(b-bm)**2,0)/bl.length):0,4);
+  def("Spatial","sp_green_range","Range of ExG>0 share across blocks",gb.length?Math.max(...gb)-Math.min(...gb):0,3);}
+
+ /* ---- v2.1  separate standing-vegetation / residue / soil / stalk-structure features ---- */
+ {const NG=[0,45,90,135];
+  const svf=new Uint8Array(n);let svn=0;for(let i=0;i<n;i++)if(valid[i]&&P.a[i]<0&&P.exg[i]>0){svf[i]=1;svn++;}
+  def("Canopy","cv_svf_share","Standing-vegetation pixels (a*<0 AND ExG>0) – share of field",svn/m,3);
+  /* 3x3 closing (dilate then erode, borders ignored like OpenCV) then 8-connected components */
+  const dil=new Uint8Array(n),clo=new Uint8Array(n);
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){let v=0;for(let dy=-1;dy<=1&&!v;dy++){const yy=y+dy;if(yy<0||yy>=h)continue;for(let dx=-1;dx<=1;dx++){const xx=x+dx;if(xx<0||xx>=w)continue;if(svf[yy*w+xx]){v=1;break;}}}dil[y*w+x]=v;}
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){let v=1;for(let dy=-1;dy<=1&&v;dy++){const yy=y+dy;if(yy<0||yy>=h)continue;for(let dx=-1;dx<=1;dx++){const xx=x+dx;if(xx<0||xx>=w)continue;if(!dil[yy*w+xx]){v=0;break;}}}clo[y*w+x]=v;}
+  const seen=new Uint8Array(n),stack=new Int32Array(n);let ncomp=0,big=0;
+  for(let i0=0;i0<n;i0++){if(!clo[i0]||seen[i0])continue;ncomp++;let sp=0,area=0;stack[sp++]=i0;seen[i0]=1;
+   while(sp){const i=stack[--sp];area++;const y=(i/w)|0,x=i-y*w;for(let dy=-1;dy<=1;dy++){const yy=y+dy;if(yy<0||yy>=h)continue;for(let dx=-1;dx<=1;dx++){const xx=x+dx;if(xx<0||xx>=w)continue;const j=yy*w+xx;if(clo[j]&&!seen[j]){seen[j]=1;stack[sp++]=j;}}}}
+   if(area>big)big=area;}
+  def("Canopy","cv_svf_cc","Largest continuous canopy patch – share of field",big/m,3);
+  def("Canopy","cv_svf_components","Number of separate canopy patches",ncomp,0,false);
+  {let ok=0,tot=0;const rr=h-hy;for(let by=0;by<6;by++)for(let bx=0;bx<8;bx++){const y0=hy+Math.floor(rr*by/6),y1=hy+Math.floor(rr*(by+1)/6),x0=Math.floor(w*bx/8),x1=Math.floor(w*(bx+1)/8);let c=0,g=0;
+    for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++){const i=y*w+x;if(valid[i]){c++;g+=svf[i];}}
+    if(c>50){tot++;if(g/c>=0.5)ok++;}}
+   def("Canopy","cv_svf_block_cover","Share of 6×8 field blocks that are mostly canopy",tot?ok/tot:0,3);}
+  /* residue vs soil: everything that is not canopy, split at the Otsu threshold of L* */
+  const hist=new Float64Array(256);let nvn=0;
+  for(let i=0;i<n;i++)if(valid[i]&&!svf[i]){hist[Math.max(0,Math.min(255,Math.trunc(P.L[i]/100*255)))]++;nvn++;}
+  def("Residue","cv_nonveg_share","Non-vegetation (soil + straw + stubble) – share of field",nvn/m,3);
+  let lth=0,strawN=0,soilN=0;
+  if(nvn>=200){let sum=0;for(let t=0;t<256;t++)sum+=t*hist[t];let wB=0,sB=0,bestV=-1,bt=0;
+   for(let t=0;t<256;t++){wB+=hist[t];if(!wB)continue;const wF=nvn-wB;if(!wF)break;sB+=t*hist[t];const mB=sB/wB,mF=(sum-sB)/wF,v=wB*wF*(mB-mF)*(mB-mF);if(v>bestV){bestV=v;bt=t;}}
+   lth=bt/255*100;let sb=0,sd=0;for(let i=0;i<n;i++)if(valid[i]&&!svf[i]){if(P.L[i]>lth){strawN++;sb+=P.L[i];}else{soilN++;sd+=P.L[i];}}
+   if(!(strawN&&soilN&&sb/strawN-sd/soilN>=PROV.dL)){soilN=nvn;strawN=0;}}
+  def("Residue","cv_straw_share","Dry straw / residue (bright non-vegetation) – share of field",strawN/m,3);
+  def("Residue","cv_soil_share","Exposed soil (dark non-vegetation) – share of field",soilN/m,3);
+  def("Residue","cv_otsu_L","Otsu split of L* between soil and straw",lth,1,false);
+  /* gradients (Sobel on gray/255, interior pixels) -> vertical-stalk index, orientation entropy, residue edge density */
+  const gx=new Float32Array(n),gy=new Float32Array(n),mg=new Float32Array(n),g1=P.gray;let jxx=0,jyy=0,rs=0,rn=0;const hb=new Float64Array(18);
+  for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){const i=y*w+x;if(!valid[i])continue;
+   const a=g1[i-w-1]/255,b=g1[i-w]/255,c=g1[i-w+1]/255,d=g1[i-1]/255,f=g1[i+1]/255,g=g1[i+w-1]/255,hh=g1[i+w]/255,k=g1[i+w+1]/255;
+   const X=(c+2*f+k)-(a+2*d+g),Y=(g+2*hh+k)-(a+2*b+c),M=Math.sqrt(X*X+Y*Y);gx[i]=X;gy[i]=Y;mg[i]=M;jxx+=X*X;jyy+=Y*Y;
+   let ang=Math.atan2(Y,X);ang=((ang%Math.PI)+Math.PI)%Math.PI;hb[Math.min(17,Math.floor(ang/Math.PI*18))]+=M;
+   if(!svf[i]){rn++;if(M>0.4)rs++;}}
+  def("Structure","cv_vertical_index","Vertical-stalk index Jxx/(Jxx+Jyy)  (>0.5 = line structure mostly upright)",jxx/(jxx+jyy+E6),3);
+  let hs=0;for(const v of hb)hs+=v;let ent=0;for(const v of hb){const q=v/(hs+E6);if(q>0)ent-=q*Math.log2(q);}
+  def("Structure","cv_orient_entropy","Edge-direction entropy (0 = one direction, 1 = isotropic)",ent/Math.log2(18),3);
+  def("Residue","cv_residue_strong_frac","Strong-gradient fraction of the NON-canopy surface",rn>=200?rs/rn:0,3);
+  /* Gabor bank at half resolution (lambda 3, 4 orientations) */
+  {const h2=h>>1,w2=w>>1,gg=new Float32Array(h2*w2),ok2=new Uint8Array(h2*w2);let mu=0,mc=0;
+   for(let y=0;y<h2;y++)for(let x=0;x<w2;x++){const i0=2*y*w+2*x,j=y*w2+x;gg[j]=(g1[i0]+g1[i0+1]+g1[i0+w]+g1[i0+w+1])/4/255;
+    if(valid[i0]&&valid[i0+1]&&valid[i0+w]&&valid[i0+w+1]){ok2[j]=1;mu+=gg[j];mc++;}}
+   mu=mc?mu/mc:0;for(let j=0;j<gg.length;j++)gg[j]-=mu;
+   const R=5,lam=3,sig=0.56*lam,en=[0,0,0,0];
+   NG.forEach((deg,oi)=>{const t=deg*Math.PI/180,K=new Float32Array(121);let ks=0;
+    for(let j=-R;j<=R;j++)for(let i=-R;i<=R;i++){const xp=i*Math.cos(t)+j*Math.sin(t),yp=-i*Math.sin(t)+j*Math.cos(t);const v=Math.exp(-(xp*xp+0.25*yp*yp)/(2*sig*sig))*Math.cos(2*Math.PI*xp/lam);K[(j+R)*11+i+R]=v;ks+=v;}
+    ks/=121;for(let q=0;q<121;q++)K[q]-=ks;let acc=0,cn2=0;
+    for(let y=R;y<h2-R;y++)for(let x=R;x<w2-R;x++){if(!ok2[y*w2+x])continue;let r=0;
+     for(let j=-R;j<=R;j++)for(let i=-R;i<=R;i++)r+=gg[(y+j)*w2+x+i]*K[(j+R)*11+i+R];acc+=Math.abs(r);cn2++;}
+    en[oi]=cn2?acc/cn2:0;});
+   let bi=0;for(let q=1;q<4;q++)if(en[q]>en[bi])bi=q;
+   def("Structure","tx_gab_dom_l3","Gabor (λ=3) dominant orientation (0° = vertical stalks)",NG[bi],0,false);
+   def("Structure","tx_gab_vert_ratio_l3","Gabor (λ=3) vertical energy ÷ mean of other orientations",en[0]/((en[1]+en[2]+en[3])/3+E6),3);}
+ }
+
+ /* ---- v2.2  Row-wise Crop Structure Detection (RCSD): plants by colour, rows by geometry ---- */
+ {const EXGP=0.10,cvH=h,cvW=w,rr=h-hy;const Pm=new Uint8Array(n);let pn=0,pe=0;
+  {const mw=Math.round(PROV.edge*w);for(let i=0;i<n;i++){const x=i%w;if(x<mw||x>=w-mw)continue;if(valid[i]&&P.a[i]<0&&P.exg[i]>EXGP){Pm[i]=1;pn++;pe+=P.exg[i];}}}
+  def("Rows","cv_plant_share","Plant pixels (a*<0, ExG>0.10) – share of field",pn/m,3);
+  def("Rows","cv_plant_strength","Mean ExG of plant pixels",pn?pe/pn:0,3);
+  const dl=new Uint8Array(n),cl=new Uint8Array(n);
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){let v=0;for(let dy=-2;dy<=2&&!v;dy++){const yy=y+dy;if(yy<0||yy>=h)continue;for(let dx=-2;dx<=2;dx++){const xx=x+dx;if(xx<0||xx>=w)continue;if(Pm[yy*w+xx]){v=1;break;}}}dl[y*w+x]=v;}
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){let v=1;for(let dy=-2;dy<=2&&v;dy++){const yy=y+dy;if(yy<0||yy>=h)continue;for(let dx=-2;dx<=2;dx++){const xx=x+dx;if(xx<0||xx>=w)continue;if(!dl[yy*w+xx]){v=0;break;}}}cl[y*w+x]=v;}
+  const seen=new Uint8Array(n),stk=new Int32Array(n),bins=new Set();let nseg=0,segPix=0;
+  for(let i0=0;i0<n;i0++){if(!cl[i0]||seen[i0])continue;let sp=0,area=0,sx=0,sy=0,sxx=0,syy=0,sxy=0,pp=0;stk[sp++]=i0;seen[i0]=1;const members=[];
+   while(sp){const i=stk[--sp];members.push(i);const y=(i/w)|0,x=i-y*w;area++;sx+=x;sy+=y;sxx+=x*x;syy+=y*y;sxy+=x*y;if(Pm[i])pp++;
+    for(let dy=-1;dy<=1;dy++){const yy=y+dy;if(yy<0||yy>=h)continue;for(let dx=-1;dx<=1;dx++){const xx=x+dx;if(xx<0||xx>=w)continue;const j=yy*w+xx;if(cl[j]&&!seen[j]){seen[j]=1;stk[sp++]=j;}}}}
+   if(area<0.0015*m)continue;const mx=sx/area,my=sy/area,a=sxx/area-mx*mx,b=syy/area-my*my,c=sxy/area-mx*my,tr=a+b,dt=Math.sqrt(Math.max(0,(a-b)*(a-b)/4+c*c)),l1=tr/2+dt,l2=Math.max(tr/2-dt,1e-6);
+   if(Math.sqrt(l1/l2)>=3){nseg++;segPix+=pp;bins.add(Math.min(5,Math.floor(mx/w*6)));}}
+  def("Rows","cv_seg_n","Elongated row segments (axis ratio ≥ 3)",nseg,0);def("Rows","cv_seg_bins","Image columns (of 6) holding row segments",bins.size,0);
+  def("Rows","cv_seg_cont","Continuity along rows: plant pixels in row segments",pn?segPix/pn:0,3);
+  /* row repetition: bands where the plant mask splits into >=2 runs */
+  {let rep=0;for(let bd=0;bd<8;bd++){const y0=hy+Math.floor(rr*bd/8),y1=hy+Math.floor(rr*(bd+1)/8),prof=new Float64Array(w);
+    for(let x=0;x<w;x++){let c=0;for(let y=y0;y<y1;y++)c+=Pm[y*w+x];prof[x]=c/Math.max(1,y1-y0);}
+    let runs=0,prev=0;for(let x=0;x<w;x++){const sm=((prof[Math.max(0,x-1)]+prof[x]+prof[Math.min(w-1,x+1)])/3)>=0.3?1:0;if(sm&&!prev)runs++;prev=sm;}
+    if(runs>=2)rep++;}
+   def("Rows","cv_band_rep","Row repetition: bands with ≥ 2 separate plant runs",rep/8,3);}
+  /* local orientation coherence (structure tensor) of a Gaussian-smoothed field, 4x6 blocks */
+  const gauss=(src,sig)=>{const ks=Math.round(sig*8+1)|1,r=(ks-1)/2,K=new Float32Array(ks);let ss=0;for(let i=0;i<ks;i++){K[i]=Math.exp(-((i-r)**2)/(2*sig*sig));ss+=K[i];}for(let i=0;i<ks;i++)K[i]/=ss;
+   const refl=(i,N)=>{if(N===1)return 0;while(i<0||i>=N){if(i<0)i=-i;if(i>=N)i=2*N-2-i;}return i;};
+   const t=new Float32Array(n),o=new Float32Array(n);
+   for(let y=0;y<h;y++)for(let x=0;x<w;x++){let a=0;for(let k=-r;k<=r;k++)a+=K[k+r]*src[y*w+refl(x+k,w)];t[y*w+x]=a;}
+   for(let y=0;y<h;y++)for(let x=0;x<w;x++){let a=0;for(let k=-r;k<=r;k++)a+=K[k+r]*t[refl(y+k,h)*w+x];o[y*w+x]=a;}return o;};
+  const blkCoh=(f,gate)=>{const co=[];const gX=(i)=>0;
+   const gx=new Float32Array(n),gy=new Float32Array(n);
+   for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){const i=y*w+x;gx[i]=(f[i-w+1]+2*f[i+1]+f[i+w+1])-(f[i-w-1]+2*f[i-1]+f[i+w-1]);gy[i]=(f[i+w-1]+2*f[i+w]+f[i+w+1])-(f[i-w-1]+2*f[i-w]+f[i-w+1]);}
+   for(let by=0;by<4;by++)for(let bx=0;bx<6;bx++){const y0=hy+Math.floor(rr*by/4),y1=hy+Math.floor(rr*(by+1)/4),x0=Math.floor(w*bx/6),x1=Math.floor(w*(bx+1)/6);let pc=0,tt=0,A=0,B=0,C=0;
+    for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++){const i=y*w+x;tt++;pc+=Pm[i];A+=gx[i]*gx[i];B+=gy[i]*gy[i];C+=gx[i]*gy[i];}
+    if(gate&&(tt===0||pc/tt<0.02))continue;co.push(Math.hypot(A-B,2*C)/(A+B+E6));}
+   return co;};
+  const pf=new Float32Array(n);for(let i=0;i<n;i++)pf[i]=Pm[i];
+  const c1=blkCoh(gauss(pf,5),true);const bc=c1.length?c1.filter(v=>v>=0.5).length/c1.length:0;
+  def("Rows","cv_blk_coh","Directional coherence: plant blocks with orientation coherence ≥ 0.5",bc,3);
+  def("Rows","cv_rcsd","RCSD = row repetition × directional coherence",F.cv_band_rep*bc,3);
+  const gf=new Float32Array(n);for(let i=0;i<n;i++)gf[i]=P.gray[i]/255;
+  const c2=blkCoh(gauss(gf,1.5),false);def("Rows","cv_tone_blk_coh","Tonal structure: blocks with local coherence ≥ "+PROV.tone,c2.filter(v=>v>=PROV.tone).length/c2.length,3);
+  /* separate plant blobs (no closing) */
+  {const sn=new Uint8Array(n);let nb=0;const bb=new Set();
+   for(let i0=0;i0<n;i0++){if(!Pm[i0]||sn[i0])continue;let sp=0,area=0,sx=0;stk[sp++]=i0;sn[i0]=1;
+    while(sp){const i=stk[--sp];area++;const y=(i/w)|0,x=i-y*w;sx+=x;for(let dy=-1;dy<=1;dy++){const yy=y+dy;if(yy<0||yy>=h)continue;for(let dx=-1;dx<=1;dx++){const xx=x+dx;if(xx<0||xx>=w)continue;const j=yy*w+xx;if(Pm[j]&&!sn[j]){sn[j]=1;stk[sp++]=j;}}}}
+    if(area>=3){nb++;bb.add(Math.min(5,Math.floor(sx/area/w*6)));}}
+   def("Rows","cv_plant_blobs","Separate plant blobs (≥ 3 px)",nb,0);def("Rows","cv_blob_bins","Image columns (of 6) holding plant blobs",bb.size,0);}
+ }
+ return {F,rows,aux,m};
+}
+
+/* ===================================================================
+   2b. PERSPECTIVE-AWARE NEAR-FIELD SYSTEM (v2.3)
+   =================================================================== */
+const ZP={near:0.50,mid:0.30,wN:0.70,wM:0.25,wF:0.05,gamma:2,rel:false,canL:45,canExg:0.05,bgRow:0.35,bgGap:0.04,dis:0.25,farWarn:0.20};
+const CROPK=["crop","crop_rows","crop_rows_res","crop_sparse"],NSCK=["harvested","fallow","nsc_unc"];
+const groupOf=k=>CROPK.includes(k)?"crop":NSCK.includes(k)?"nsc":k==="nonag"?"nonag":"unc";
+const GLAB={crop:"CROP",nsc:"NO STANDING CROP",nonag:"NON-AGRICULTURAL",unc:"UNCERTAIN"};
+/* sky + dark tree canopy -> horizon = bottom of the contiguous background band that starts at the top of the frame */
+function detectBackground(P){
+ const {w,h,n}=P,canopy=new Uint8Array(n),fr=new Float64Array(h);
+ for(let y=0;y<h;y++){let c=0;for(let x=0;x<w;x++){const i=y*w+x,can=P.a[i]<0&&P.exg[i]>ZP.canExg&&P.L[i]<ZP.canL;canopy[i]=can?1:0;if(can||P.sky[i])c++;}fr[y]=c/w;}
+ const sm=new Float64Array(h);for(let y=0;y<h;y++){let a=0;for(let k=-2;k<=2;k++)a+=fr[Math.max(0,Math.min(h-1,y+k))];sm[y]=a/5;}
+ let last=-1;const lim=Math.trunc(0.6*h);
+ for(let y=0;y<lim;y++){if(sm[y]>=ZP.bgRow)last=y;else if(y-Math.max(last,0)>ZP.bgGap*h)break;}
+ const hz=detectHorizon(P);let hyBg=last>=0?last+1:0;if(hyBg===0)hyBg=hz.hy;
+ return {canopy,hy:hyBg,skyBottom:hz.skyBottom};
+}
+function zoneBounds(h,hy){const rr=h-hy,farEnd=hy+Math.round(rr*(1-ZP.near-ZP.mid)),midEnd=hy+Math.round(rr*(1-ZP.near));return {far:[hy,farEnd],mid:[farEnd,midEnd],near:[midEnd,h]};}
+function bgExclusion(canopy,hy,farEnd,w,h){
+ const n=w*h,ex=new Uint8Array(n),seen=new Uint8Array(n),stk=new Int32Array(n),mem=[];
+ for(let i0=hy*w;i0<n;i0++){if(!canopy[i0]||seen[i0])continue;let sp=0,top=1e9,bot=-1;mem.length=0;stk[sp++]=i0;seen[i0]=1;
+  while(sp){const i=stk[--sp];mem.push(i);const y=(i/w)|0,x=i-y*w;if(y<top)top=y;if(y>bot)bot=y;
+   for(let dy=-1;dy<=1;dy++){const yy=y+dy;if(yy<hy||yy>=h)continue;for(let dx=-1;dx<=1;dx++){const xx=x+dx;if(xx<0||xx>=w)continue;const j=yy*w+xx;if(canopy[j]&&!seen[j]){seen[j]=1;stk[sp++]=j;}}}}
+  if(top<=hy+2&&bot+1<=farEnd+2)for(const i of mem)ex[i]=1;}
+ const out=new Uint8Array(n);
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){if(!ex[y*w+x])continue;for(let dy=-2;dy<=2;dy++){const yy=y+dy;if(yy<0||yy>=h)continue;for(let dx=-2;dx<=2;dx++){const xx=x+dx;if(xx>=0&&xx<w)out[yy*w+xx]=1;}}}
+ return out;
+}
+const ZONE_TABLE=[["Mean ExG","vi_exg_mean",3],["Positive ExG %","zn_exg_pos","pct"],["Mean GLI","vi_gli_mean",3],["HSV vegetation %","hsv_green_pct",1],["Green pixel fraction","cv_svf_share",3],["Texture entropy (GLCM)","tx_glcm_entropy_d1",3],
+ ["GLCM contrast","tx_glcm_contrast_d1",4],["Directional coherence","tx_coherence",3],["Crop-row continuity (seg_cont)","cv_seg_cont",3],["Row structure RCSD","cv_rcsd",3],["Residue (straw) share","cv_straw_share",3]];
+function analyzeZones(d,P,hy,bg,opts){
+ const {w,h}=P,zb=zoneBounds(h,hy),excl=bgExclusion(bg.canopy,hy,zb.far[1],w,h),Z={zones:{},bounds:zb,excl,hy,warns:[]};
+ let ex=0;for(let i=hy*w;i<w*h;i++)ex+=excl[i];Z.exclFrac=h>hy?ex/((h-hy)*w):0;
+ const wt={near:ZP.wN,mid:ZP.wM,far:ZP.wF};
+ for(const z of ["near","mid","far"]){const [y0,y1]=zb[z];
+  const rho=y1>y0?Math.pow(Array.from({length:y1-y0},(_,k)=>(y0+k-hy+0.5)/Math.max(h-hy,1)).reduce((a,b)=>a+b,0)/(y1-y0),ZP.gamma):0;
+  const Zo={F:null,key:null,group:null,w:wt[z],rho,rows:[y0,y1]};Z.zones[z]=Zo;if(y1-y0<8)continue;
+  const sub=d.subarray(4*w*y0,4*w*y1),Pz=prepare(sub,w,y1-y0);Pz.sky.fill(0);
+  const v=new Uint8Array(Pz.n);let c=0;for(let i=0;i<Pz.n;i++)if(!Pz.bad[i]&&!excl[y0*w+i]){v[i]=1;c++;}
+  if(c<300)continue;const r=features(Pz,v,0);if(!r)continue;
+  const hu=heuristic(r.F);Zo.F=r.F;Zo.key=hu.key;Zo.label=LABELS[hu.key];Zo.group=groupOf(hu.key);Zo.stages=hu.stages;}
+ const zs=["near","mid","far"].filter(z=>Z.zones[z].F),raw={};let tot=0;
+ zs.forEach(z=>{raw[z]=Z.zones[z].w*(ZP.rel?Z.zones[z].rho:1);tot+=raw[z];});tot=tot||1;zs.forEach(z=>Z.zones[z].wEff=raw[z]/tot);
+ const score={};zs.forEach(z=>{const g=Z.zones[z].group;score[g]=(score[g]||0)+Z.zones[z].wEff;});Z.score=score;
+ if(!zs.length){Z.key="unc";Z.group="unc";Z.final={key:"unc",stages:[]};Z.warns.push("No analysable field pixels.");return Z;}
+ const ord={near:0,mid:1,far:2},minOrd=g=>Math.min(...zs.filter(z=>Z.zones[z].group===g).map(z=>ord[z]));
+ const win=Object.keys(score).sort((a,b)=>score[b]-score[a]||minOrd(a)-minOrd(b))[0];
+ const dz=zs.filter(z=>Z.zones[z].group===win).sort((a,b)=>ord[a]-ord[b])[0];
+ Z.group=win;Z.key=Z.zones[dz].key;Z.decidingZone=dz;Z.final={key:Z.key,stages:Z.zones[dz].stages};
+ const oth=Object.keys(score).filter(g=>g!==win).map(g=>score[g]).sort((a,b)=>b-a);
+ if(oth.length&&oth[0]>=ZP.dis){Z.mixed=true;Z.warns.push("MIXED: zones disagree significantly – "+zs.map(z=>z+" zone = "+GLAB[Z.zones[z].group]).join(", ")+". The final result follows the weighted majority (near zone first).");}
+ const fz=Z.zones.far;if(fz.F&&fz.group!==win&&fz.F.cv_svf_share>=ZP.farWarn)Z.warns.push(`Distant vegetation is present (far-zone green fraction ${(fz.F.cv_svf_share*100).toFixed(0)}%) but it is down-weighted (${(fz.wEff*100).toFixed(0)}%) and cannot override the foreground.`);
+ if(Z.exclFrac>0.02)Z.warns.push(`${(Z.exclFrac*100).toFixed(0)}% of the field ROI was excluded as background tree canopy hanging from the horizon.`);
+ if(opts.naive!==false){const hz=detectHorizon(P),mk=buildMask(P,hz.hy),rn=features(P,mk.valid,hz.hy);
+  if(rn){const hn=heuristic(rn.F);Z.naive={key:hn.key,group:groupOf(hn.key),label:LABELS[hn.key]};
+   if(Z.naive.group!==win)Z.warns.push(`A whole-field analysis without perspective handling would have answered "${Z.naive.label}"; distant vegetation influences that result, so it was NOT used.`);}}
+ let gs=0,ws=0;for(let y=hy;y<h;y++){const wy=Math.pow((y-hy+0.5)/Math.max(h-hy,1),ZP.gamma);ws+=wy*w;for(let x=0;x<w;x++){const i=y*w+x;if(!excl[i]&&P.a[i]<0&&P.exg[i]>0)gs+=wy;}}
+ let ug=0;for(let i=hy*w;i<w*h;i++)if(!excl[i]&&P.a[i]<0&&P.exg[i]>0)ug++;
+ Z.perspGreen=ws?gs/ws:0;Z.unweightedGreen=h>hy?ug/((h-hy)*w):0;
+ return Z;
+}
+function analyzeData(d,w,h,hyFixed,opts){opts=opts||{};
+ const P=prepare(d,w,h),bg=detectBackground(P),hz={skyBottom:bg.skyBottom,hy:bg.hy},hy=hyFixed==null?hz.hy:hyFixed;
+ const zb=zoneBounds(h,hy),excl=bgExclusion(bg.canopy,hy,zb.far[1],w,h),mk=buildMask(P,hy);
+ if(!mk.fallback)for(let i=0;i<P.n;i++)if(excl[i]&&mk.valid[i]){mk.valid[i]=0;mk.count--;}
+ const r=features(P,mk.valid,hy);if(!r)return null;r.P=P;r.hz=hz;r.hy=hy;r.hyAuto=hz.hy;r.mask=mk;
+ r.Z=analyzeZones(d,P,hy,bg,opts);return r;
+}
+const FEATURE_VERSION="2.3";
+/* ===================================================================
+   3. UNTRAINED HEURISTIC  (NOT validated – thresholds are my estimates)
+   =================================================================== */
+const LABELS={crop:"CROP PRESENT – CONTINUOUS CANOPY",crop_rows_res:"CROP PRESENT – ROW-PLANTED CROP WITH RESIDUE/MULCH",crop_rows:"CROP PRESENT – ROW-PLANTED CROP",crop_sparse:"CROP PRESENT – SPARSE / EARLY-STAGE CROP (separate plants in rows)",
+ harvested:"NO STANDING CROP – LIKELY HARVESTED",fallow:"NO STANDING CROP – LIKELY FALLOW",nsc_unc:"NO STANDING CROP – FALLOW/HARVESTED UNCERTAIN",nonag:"NON-AGRICULTURAL LAND",
+ veg_unc:"UNCERTAIN – GREEN VEGETATION, CROP STRUCTURE NOT CONFIRMED (grass / weeds / trees / other)",mixed_unc:"UNCERTAIN – MIXED VEGETATION AND SOIL",dry_unc:"UNCERTAIN – DRY STANDING CROP vs STUBBLE",unc:"UNCERTAIN / LOW CONFIDENCE"};
+/* Hierarchical rule engine (v2.2). Green share / patch size are NOT mandatory. A crop is accepted through ANY of:
+   A continuous canopy (+ oriented structure), B row-planted crop (RCSD), C sparse/early crop (aligned separate plants).
+   Texture alone never creates a crop. Provisional (unvalidated) constants are in PROV. */
+const PROV={coh:0.25,resid:0.25,rcsd:0.25,segN:3,bins:3,cont:0.5,tone:0.3,small:10,straw:0.2,dL:10,RH:0.75,RF:0.25,edge:0.08,strength:0.20};
+function heuristic(F){
+ const st=[],N=(t,v,ok)=>{st.push([t+(v===""?"":" = "+v),ok]);return ok;},f3=x=>x.toFixed(3);
+ const c1=N("A1 Majority of field on green side of neutral axis (a*<0 & ExG>0)",f3(F.cv_svf_share),F.cv_svf_share>=0.5);
+ const c2=N("A2 …forming one continuous canopy (largest patch ≥ ½ field)",f3(F.cv_svf_cc),F.cv_svf_cc>=0.5);
+ const upright=F.cv_vertical_index>0.5&&F.tx_coherence>=PROV.coh&&F.tx_gab_dom_l3===0,tone=F.cv_tone_blk_coh>=0.5;
+ if(c1&&c2){N("A3 Upright stalks: vertical index>0.5, coherence≥"+PROV.coh+", Gabor 0° (all)",f3(F.cv_vertical_index)+" / "+f3(F.tx_coherence)+" / "+F.tx_gab_dom_l3+"°",upright);
+  N("A4 …OR planted-row/tonal structure: blocks with local coherence ≥ "+PROV.tone+" is ≥ ½",f3(F.cv_tone_blk_coh),tone);
+  return {key:upright||tone?"crop":"veg_unc",stages:st};}
+ const b1=N("B1 Plant pixels exist (a*<0, ExG>0.10; share ≥ 0.01) and are distinctly green (mean ExG ≥ "+PROV.strength+" [provisional])","share "+f3(F.cv_plant_share)+", mean ExG "+f3(F.cv_plant_strength),F.cv_plant_share>=0.01&&F.cv_plant_strength>=PROV.strength);
+ st.push(["B2 Row repetition (bands with ≥2 plant runs) = "+f3(F.cv_band_rep),null]);st.push(["B3 Directional coherence (plant blocks with coherence ≥ 0.5) = "+f3(F.cv_blk_coh),null]);
+ const rc=b1&&F.cv_rcsd>=PROV.rcsd;N("B4 RCSD = repetition × coherence ≥ "+PROV.rcsd+" [provisional]",f3(F.cv_rcsd),rc);
+ if(rc){const sp=N("B5 Repeated across regions: ≥ "+PROV.segN+" row segments in ≥ "+PROV.bins+" of 6 columns",F.cv_seg_n+" segments / "+F.cv_seg_bins+" columns",F.cv_seg_n>=PROV.segN&&F.cv_seg_bins>=PROV.bins);
+  const ct=N("B6 Continuity along rows: plant pixels in row segments ≥ "+PROV.cont,f3(F.cv_seg_cont),F.cv_seg_cont>=PROV.cont);
+  if(sp&&ct){const rs=N("B7 Inter-row residue: straw share of field ≥ "+PROV.straw,f3(F.cv_straw_share),F.cv_straw_share>=PROV.straw);return {key:rs?"crop_rows_res":"crop_rows",stages:st};}
+  const bl=N("C1 Sparse/early crop: ≥ "+PROV.small+" separate plant blobs over ≥ "+PROV.bins+" of 6 columns",F.cv_plant_blobs+" blobs / "+F.cv_blob_bins+" columns",F.cv_plant_blobs>=PROV.small&&F.cv_blob_bins>=PROV.bins);
+  if(bl)return {key:"crop_sparse",stages:st};}
+ if(F.cv_svf_share>=0.5||F.cv_svf_cc>=0.5||F.cv_svf_block_cover>=0.5)return {key:"mixed_unc",stages:st};
+ st.push(["L2 No canopy and no row structure – texture cannot establish a crop",null]);
+ const grey=F.hsv_lowsat_pct/100>=0.5,blue=F.hsv_blue_pct/100>=0.5;
+ N("N1 Grey / low-saturation surface dominates",f3(F.hsv_lowsat_pct/100),grey);N("N2 Blue-hue surface dominates (water)",f3(F.hsv_blue_pct/100),blue);
+ if(grey||blue)return {key:"nonag",stages:st};
+ if(upright){N("H0 Upright oriented structure without green colour","",true);return {key:"dry_unc",stages:st};}
+ const h1=N("H1 Earth-toned non-vegetation covers the majority of field",f3(F.cv_nonveg_share),F.cv_nonveg_share>=0.5);
+ st.push(["H2 Straw/residue share = "+f3(F.cv_straw_share)+"   H3 Exposed soil share = "+f3(F.cv_soil_share),null]);
+ const Rr=0.5*Math.min(1,F.cv_residue_strong_frac/PROV.resid)+0.5*Math.min(1,F.cv_straw_share/PROV.straw);
+ N("H4 Residue evidence R = ½·min(1, edge fraction "+f3(F.cv_residue_strong_frac)+" / "+PROV.resid+") + ½·min(1, straw share "+f3(F.cv_straw_share)+" / "+PROV.straw+")  [two independent indicators; provisional]",f3(Rr),null);
+ st.push(["H5 Edge-direction entropy (1 = all directions) = "+f3(F.cv_orient_entropy),null]);
+ if(h1&&Rr>=PROV.RH){N("H6 R ≥ "+PROV.RH+" ⇒ harvested residue",f3(Rr),true);return {key:"harvested",stages:st};}
+ if(h1&&Rr<PROV.RF){N("H6 R < "+PROV.RF+" ⇒ smooth bare soil",f3(Rr),true);return {key:"fallow",stages:st};}
+ return {key:"nsc_unc",stages:st};
+}
+/* ===================================================================
+   4. MACHINE LEARNING IN THE BROWSER (trained on the user's labelled photos)
+   =================================================================== */
+const DB={samples:[],model:null};
+function dbLoad(){try{const s=localStorage.getItem("landdash_v2");if(s){const o=JSON.parse(s);DB.samples=o.samples||[];DB.model=o.model||null;}}catch(e){}}
+function dbSave(){try{localStorage.setItem("landdash_v2",JSON.stringify({samples:DB.samples,model:DB.model}));}catch(e){$("trainmsg").textContent="Could not save to browser storage (too large?) – export JSON instead.";}}
+const P3={crop:0,harvested:1,fallow:1,nonag:2},C3=["Crop present","No standing crop","Non-agricultural"];
+function softmax(z){const m=Math.max(...z);const e=z.map(v=>Math.exp(v-m)),s=e.reduce((a,b)=>a+b,0);return e.map(v=>v/s);}
+function invert(M,d){const A=M.map(r=>Float64Array.from(r)),I=[];for(let i=0;i<d;i++){I.push(new Float64Array(d));I[i][i]=1;}
+ for(let c=0;c<d;c++){let p=c;for(let r=c+1;r<d;r++)if(Math.abs(A[r][c])>Math.abs(A[p][c]))p=r;[A[c],A[p]]=[A[p],A[c]];[I[c],I[p]]=[I[p],I[c]];
+  const pv=A[c][c]||1e-12;for(let j=0;j<d;j++){A[c][j]/=pv;I[c][j]/=pv;}
+  for(let r=0;r<d;r++)if(r!==c){const f=A[r][c];if(f){for(let j=0;j<d;j++){A[r][j]-=f*A[c][j];I[r][j]-=f*I[c][j];}}}}
+ return I;}
+function oasCov(X,mu){const n=X.length,d=X[0].length,S=[];for(let i=0;i<d;i++)S.push(new Float64Array(d));
+ for(const x of X)for(let i=0;i<d;i++){const a=x[i]-mu[i];if(!a)continue;for(let j=0;j<d;j++)S[i][j]+=a*(x[j]-mu[j]);}
+ for(let i=0;i<d;i++)for(let j=0;j<d;j++)S[i][j]/=n;
+ let tr=0,tr2=0;for(let i=0;i<d;i++){tr+=S[i][i];for(let j=0;j<d;j++)tr2+=S[i][j]*S[i][j];}
+ const num=(1-2/d)*tr2+tr*tr,den=(n+1-2/d)*(tr2-tr*tr/d);let al=den>0?num/den:1;al=Math.max(0.02,Math.min(1,al));
+ for(let i=0;i<d;i++)for(let j=0;j<d;j++)S[i][j]*=(1-al);for(let i=0;i<d;i++)S[i][i]+=al*tr/d;return {S,alpha:al};}
+/* model families: fit(X,y,K)->params ; prob(params,x)->array */
+const MODELS={
+ logreg:{name:"Logistic regression (L2)",fit(X,y,K){const n=X.length,d=X[0].length,W=new Float64Array(K*d),b=new Float64Array(K),vW=new Float64Array(K*d),vb=new Float64Array(K);
+   const cnt=new Array(K).fill(0);for(const c of y)cnt[c]++;const cw=cnt.map(c=>c?n/(K*c):0),l2=0.05,lr=0.2,mu=0.9;
+   for(let it=0;it<300;it++){const gW=new Float64Array(K*d),gb=new Float64Array(K);
+    for(let i=0;i<n;i++){const z=[];for(let k=0;k<K;k++){let s=b[k];for(let j=0;j<d;j++)s+=W[k*d+j]*X[i][j];z.push(s);}const p=softmax(z);
+     for(let k=0;k<K;k++){const e=(p[k]-(y[i]===k?1:0))*cw[y[i]]/n;gb[k]+=e;for(let j=0;j<d;j++)gW[k*d+j]+=e*X[i][j];}}
+    for(let k=0;k<K*d;k++){gW[k]+=l2*W[k];vW[k]=mu*vW[k]-lr*gW[k];W[k]+=vW[k];}for(let k=0;k<K;k++){vb[k]=mu*vb[k]-lr*gb[k];b[k]+=vb[k];}}
+   return {W:Array.from(W),b:Array.from(b),K,d};},
+  prob(p,x){const z=[];for(let k=0;k<p.K;k++){let s=p.b[k];for(let j=0;j<p.d;j++)s+=p.W[k*p.d+j]*x[j];z.push(s);}return softmax(z);}},
+ gnb:{name:"Gaussian naive Bayes",fit(X,y,K){const d=X[0].length,mu=[],vr=[];for(let k=0;k<K;k++){const xs=X.filter((_,i)=>y[i]===k);const m=new Float64Array(d),v=new Float64Array(d);
+    for(const x of xs)for(let j=0;j<d;j++)m[j]+=x[j]/xs.length;for(const x of xs)for(let j=0;j<d;j++)v[j]+=(x[j]-m[j])**2/xs.length;
+    for(let j=0;j<d;j++)v[j]+=0.05;mu.push(Array.from(m));vr.push(Array.from(v));}return {mu,vr,K,d};},
+  prob(p,x){const z=[];for(let k=0;k<p.K;k++){let s=0;for(let j=0;j<p.d;j++)s+=-0.5*Math.log(p.vr[k][j])-(x[j]-p.mu[k][j])**2/(2*p.vr[k][j]);z.push(s);}return softmax(z);}},
+ maha:{name:"Mahalanobis (shrinkage pooled covariance)",fit(X,y,K){const d=X[0].length,mu=[];for(let k=0;k<K;k++){const xs=X.filter((_,i)=>y[i]===k),m=new Float64Array(d);for(const x of xs)for(let j=0;j<d;j++)m[j]+=x[j]/xs.length;mu.push(m);}
+   const R=X.map((x,i)=>x.map((v,j)=>v-mu[y[i]][j])),z=new Float64Array(d),{S}=oasCov(R,z);return {mu:mu.map(a=>Array.from(a)),P:invert(S,d).map(a=>Array.from(a)),K,d};},
+  prob(p,x){const z=[];for(let k=0;k<p.K;k++){const df=x.map((v,j)=>v-p.mu[k][j]);let s=0;for(let i=0;i<p.d;i++){let t=0;for(let j=0;j<p.d;j++)t+=p.P[i][j]*df[j];s+=df[i]*t;}z.push(-0.5*s);}return softmax(z);}},
+ knn:{name:"k-nearest neighbours (k≤5, distance-weighted)",fit(X,y,K){return {X,y,K};},
+  prob(p,x){const ds=p.X.map((v,i)=>{let s=0;for(let j=0;j<v.length;j++)s+=(v[j]-x[j])**2;return [Math.sqrt(s),p.y[i]];}).sort((a,b)=>a[0]-b[0]).slice(0,Math.min(5,p.X.length));
+   const sc=new Array(p.K).fill(0.02);for(const [d,c] of ds)sc[c]+=1/(d+1e-3);const t=sc.reduce((a,b)=>a+b,0);return sc.map(v=>v/t);}}
+};
+function standardizer(rows,keys){const n=rows.length,mu=[],sd=[],keep=[];
+ keys.forEach((k,j)=>{let s=0;for(const r of rows)s+=r[j];const m=s/n;let v=0;for(const r of rows)v+=(r[j]-m)**2;v=Math.sqrt(v/n);if(v>1e-9){keep.push(j);mu.push(m);sd.push(v);}});
+ return {keep,mu,sd};}
+const zvec=(vec,st)=>st.keep.map((j,i)=>Math.max(-5,Math.min(5,(vec[j]-st.mu[i])/st.sd[i])));
+function macroF1(y,pred,K){let f=0,c=0;for(let k=0;k<K;k++){let tp=0,fp=0,fn=0;for(let i=0;i<y.length;i++){if(pred[i]===k&&y[i]===k)tp++;else if(pred[i]===k)fp++;else if(y[i]===k)fn++;}if(tp+fn===0)continue;f+=2*tp/(2*tp+fp+fn||1);c++;}return f/(c||1);}
+function nll(P,y,T){let s=0;for(let i=0;i<y.length;i++){const lg=P[i].map(p=>Math.log(Math.max(p,1e-6))/T),q=softmax(lg);s-=Math.log(Math.max(q[y[i]],1e-9));}return s/y.length;}
+function fitT(P,y){let lo=-2,hi=3;for(let i=0;i<40;i++){const a=lo+(hi-lo)*0.382,b=lo+(hi-lo)*0.618;if(nll(P,y,Math.exp(a))<nll(P,y,Math.exp(b)))hi=b;else lo=a;}return Math.exp((lo+hi)/2);}
+const calT=(p,T)=>softmax(p.map(v=>Math.log(Math.max(v,1e-6))/T));
+function ece(P,y){const B=10,acc=new Array(B).fill(0),cf=new Array(B).fill(0),ct=new Array(B).fill(0);P.forEach((p,i)=>{const m=Math.max(...p),k=Math.min(B-1,Math.floor(m*B));ct[k]++;cf[k]+=m;acc[k]+=p.indexOf(m)===y[i]?1:0;});
+ let e=0;for(let k=0;k<B;k++)if(ct[k])e+=ct[k]/P.length*Math.abs(acc[k]/ct[k]-cf[k]/ct[k]);return {ece:e,bins:ct.map((c,k)=>c?[cf[k]/c,acc[k]/c,c]:null)};}
+function logoCV(model,X,y,groups,K){const ug=[...new Set(groups)],O=new Array(X.length);
+ for(const g of ug){const tr=[],te=[];groups.forEach((gg,i)=>(gg===g?te:tr).push(i));if(!tr.length)continue;
+  const ytr=tr.map(i=>y[i]);if(new Set(ytr).size<2){te.forEach(i=>O[i]=new Array(K).fill(1/K));continue;}
+  const p=model.fit(tr.map(i=>X[i]),ytr,K);te.forEach(i=>O[i]=model.prob(p,X[i]));}
+ return O;}
+function pickTau(P,y,target,floor,fallback){const idx=P.map(p=>Math.max(...p));for(let t=floor;t<0.995;t+=0.01){let c=0,ok=0;P.forEach((p,i)=>{if(idx[i]>=t){c++;if(p.indexOf(idx[i])===y[i])ok++;}});if(c>=Math.max(5,0.2*P.length)&&ok/c>=target)return {tau:t,met:true,cov:c/P.length,acc:ok/c};}
+ return {tau:fallback,met:false};}
+function trainAll(target){
+ const S=DB.samples;if(S.length<8)throw new Error("Add at least 8 labelled photos first (more is much better).");
+ const keys=DB.keys=Object.keys(S[0].f).filter(k=>!(S[0].nt||[]).includes(k));
+ const rows=S.map(s=>keys.map(k=>s.f[k]??0)),st=standardizer(rows,keys),X=rows.map(r=>zvec(r,st)),y3=S.map(s=>P3[s.label]),grp=S.map(s=>s.group||s.name);
+ const cnt=[0,0,0];y3.forEach(c=>cnt[c]++);if(cnt.some(c=>c<2))throw new Error("Need at least 2 photos in each of: Crop, No standing crop, Non-agricultural.");
+ const gpc=[0,1,2].map(k=>new Set(S.filter((s,i)=>y3[i]===k).map(s=>grp[S.indexOf(s)])).size);
+ const cmp=[],oofAll={};let leak=gpc.some(g=>g<3);
+ for(const [id,M] of Object.entries(MODELS)){const O=logoCV(M,X,y3,grp,3),pred=O.map(p=>p.indexOf(Math.max(...p))),T=fitT(O,y3),Oc=O.map(p=>calT(p,T));
+  const f1=macroF1(y3,pred,3),acc=pred.filter((p,i)=>p===y3[i]).length/y3.length,ll=nll(O,y3,1),llc=nll(O,y3,T),e0=ece(O,y3).ece,e1=ece(Oc,y3).ece;
+  cmp.push({id,name:M.name,f1,acc,ll,llc,e0,e1,T});oofAll[id]=Oc;}
+ cmp.sort((a,b)=>b.f1-a.f1||a.llc-b.llc);const best=cmp[0];
+ const M=MODELS[best.id],P_=M.fit(X,y3,3),Oc=oofAll[best.id],tauI=pickTau(Oc,y3,target,0.5,0.75),predB=Oc.map(p=>p.indexOf(Math.max(...p)));
+ const conf=[[0,0,0],[0,0,0],[0,0,0]];predB.forEach((p,i)=>conf[y3[i]][p]++);
+ const per=[0,1,2].map(k=>{let tp=conf[k][k],fp=0,fn=0;for(let j=0;j<3;j++){if(j!==k){fp+=conf[j][k];fn+=conf[k][j];}}return {p:tp/(tp+fp||1),r:tp/(tp+fn||1),f:2*tp/(2*tp+fp+fn||1),n:cnt[k]};});
+ // distances for out-of-distribution
+ const mu0=new Float64Array(X[0].length);X.forEach(x=>x.forEach((v,j)=>mu0[j]+=v/X.length));const {S:CS}=oasCov(X,mu0),Pinv=invert(CS,X[0].length).map(a=>Array.from(a));
+ const md=x=>{const df=x.map((v,j)=>v-mu0[j]);let s=0;for(let i=0;i<df.length;i++){let t=0;for(let j=0;j<df.length;j++)t+=Pinv[i][j]*df[j];s+=df[i]*t;}return s;};
+ const trD=X.map(md).sort((a,b)=>a-b);
+ // secondary: fallow vs harvested
+ let sec={ok:false,msg:"Not enough fallow + harvested photos (need ≥3 independent field IDs of each)."};
+ const idx2=S.map((s,i)=>(s.label==="fallow"||s.label==="harvested")?i:-1).filter(i=>i>=0),y2=idx2.map(i=>S[i].label==="harvested"?1:0),g2=idx2.map(i=>grp[i]);
+ const gf=new Set(idx2.filter((i,j)=>y2[j]===0).map(i=>grp[i])).size,gh=new Set(idx2.filter((i,j)=>y2[j]===1).map(i=>grp[i])).size;
+ if(gf>=3&&gh>=3){const X2=idx2.map(i=>X[i]),O2=logoCV(MODELS.logreg,X2,y2,g2,2),T2=fitT(O2,y2),O2c=O2.map(p=>calT(p,T2)),acc2=O2c.filter((p,i)=>p.indexOf(Math.max(...p))===y2[i]).length/y2.length;
+  const t2=pickTau(O2c,y2,0.75,0.5,0.7);sec={ok:true,P:MODELS.logreg.fit(X2,y2,2),T:T2,tau:t2.tau,met:t2.met,acc:acc2,n:y2.length,gf,gh};}
+ DB.model={ver:FEATURE_VERSION,keys,st,best:best.id,P:P_,T:best.T,tau:tauI.tau,tauMet:tauI.met,tauInfo:tauI,target,sec,cmp,conf,per,cnt,gpc,leak,
+  mu0:Array.from(mu0),Pinv,trD:[trD[Math.floor(trD.length*0.5)],trD[Math.floor(trD.length*0.95)],trD[trD.length-1]],
+  rel:Oc.length?ece(Oc,y3).bins:[],n:S.length,time:new Date().toISOString()};
+ dbSave();return DB.model;
+}
+function predictModel(F){const m=DB.model;if(!m||m.ver!==FEATURE_VERSION)return null;
+ const vec=m.keys.map(k=>F[k]??0),z=zvec(vec,m.st),p0=MODELS[m.best].prob(m.P,z),p=calT(p0,m.T),top=p.indexOf(Math.max(...p));
+ let secP=null;if(m.sec.ok){secP=calT(MODELS.logreg.prob(m.sec.P,z),m.sec.T);}
+ const df=z.map((v,j)=>v-m.mu0[j]);let d2=0;for(let i=0;i<df.length;i++){let t=0;for(let j=0;j<df.length;j++)t+=m.Pinv[i][j]*df[j];d2+=df[i]*t;}
+ // evidence: LR coefficients if available, otherwise distance to class means
+ let ev=[];const names=m.st.keep.map(j=>m.keys[j]);
+ if(m.best==="logreg"){const W=m.P.W,d=m.P.d;ev=names.map((nm,j)=>{let o=0;for(let k=0;k<3;k++)if(k!==top)o+=W[k*d+j]*z[j]/2;return [nm,W[top*d+j]*z[j]-o,z[j]];});}
+ else{ev=names.map((nm,j)=>[nm,Math.abs(z[j])*0+0,z[j]]);}
+ ev.sort((a,b)=>Math.abs(b[1])-Math.abs(a[1]));
+ const ood=d2>m.trD[2];return {p,top,secP,d2,oodFlag:ood,ev:ev.slice(0,5),conf:p[top],accepted:p[top]>=m.tau&&!ood};
+}
+/* ===================================================================
+   5. UI
+   =================================================================== */
+const $=id=>document.getElementById(id);
+const CUR={res:null,id:null,name:"",file:null,drag:false};
+const fmt=(v,d)=>v==null||isNaN(v)?"–":Number(v).toFixed(d);
+function setBusy(b,t){$("busy").style.display=b?"flex":"none";if(t)$("busy").textContent=t;}
+function loadImageData(file,cb){const img=new Image();img.onload=()=>{const sc=Math.min(1,512/Math.max(img.width,img.height)),w=Math.round(img.width*sc),h=Math.round(img.height*sc);
+ const c=document.createElement("canvas");c.width=w;c.height=h;const g=c.getContext("2d",{willReadFrequently:true});g.drawImage(img,0,0,w,h);const id=g.getImageData(0,0,w,h);URL.revokeObjectURL(img.src);cb(id,w,h);};
+ img.onerror=()=>alert("Could not read this image (use JPEG/PNG).");img.src=URL.createObjectURL(file);}
+function showPhoto(id,w,h){const cv=$("cv"),ov=$("ov");cv.width=ov.width=w;cv.height=ov.height=h;cv.getContext("2d").putImageData(id,0,0);$("stage").style.display="block";$("ctl").style.display="flex";$("zctl").style.display="block";}
+function drawROI(){const ov=$("ov"),g=ov.getContext("2d"),r=CUR.res;g.clearRect(0,0,ov.width,ov.height);if(!r)return;
+ const w=ov.width,h=ov.height,hy=r.hy,sb=Math.min(r.hz.skyBottom,hy),Z=r.Z;
+ if($("showroi").checked){
+  g.fillStyle="rgba(70,110,200,.35)";g.fillRect(0,0,w,sb);g.fillStyle="rgba(20,20,20,.55)";g.fillRect(0,sb,w,Math.max(0,hy-sb));
+  g.fillStyle="#fff";g.font="12px system-ui";if(sb>12)g.fillText("sky",6,12);if(hy>sb+14)g.fillText("background band (trees / buildings / far horizon) – excluded",6,sb+14);}
+ if($("showzones").checked&&Z){const col={far:"200,60,60",mid:"230,160,40",near:"60,170,60"},nm={far:"FAR",mid:"MIDDLE",near:"NEAR"};
+  for(const z of ["far","mid","near"]){const [y0,y1]=Z.bounds[z],zz=Z.zones[z];g.fillStyle=`rgba(${col[z]},.16)`;g.fillRect(0,y0,w,y1-y0);
+   g.strokeStyle=`rgba(${col[z]},.9)`;g.lineWidth=1;g.setLineDash([6,4]);g.beginPath();g.moveTo(0,y0+.5);g.lineTo(w,y0+.5);g.stroke();g.setLineDash([]);
+   g.font="bold 12px system-ui";g.fillStyle=`rgb(${col[z]})`;g.strokeStyle="rgba(255,255,255,.85)";g.lineWidth=3;
+   const t=`${nm[z]}  ·  weight ${zz.wEff!=null?(zz.wEff*100).toFixed(0)+"%":"–"}  ·  ${zz.key?GLAB[zz.group]+" ("+zz.key.replace(/_/g," ")+")":"not analysable"}`;g.strokeText(t,6,y0+15);g.fillText(t,6,y0+15);}}
+ if($("showexcl").checked&&Z&&Z.excl){const t=document.createElement("canvas");t.width=w;t.height=h;const tg=t.getContext("2d"),im=tg.createImageData(w,h);
+  for(let y=hy;y<h;y++)for(let x=0;x<w;x++){const i=y*w+x;if(Z.excl[i]){const k=4*i,hatch=((x+y)%6)<3;im.data[k]=255;im.data[k+1]=0;im.data[k+2]=200;im.data[k+3]=hatch?170:70;}}
+  tg.putImageData(im,0,0);g.drawImage(t,0,0);}
+ if($("showroi").checked){g.strokeStyle="#ffd400";g.lineWidth=2;g.beginPath();g.moveTo(0,hy);g.lineTo(w,hy);g.stroke();g.fillStyle="#ffd400";g.font="12px system-ui";g.fillText("▲ horizon – field ROI starts here (drag)",w-250,hy-4);}
+ if($("zhy"))$("zhy").value=Math.round(hy/h*100);}
+function analyzeCurrent(hyFixed){const id=CUR.id,seq=CUR.seq=(CUR.seq||0)+1;CUR.hyFixed=hyFixed==null?null:hyFixed;readZP();setBusy(true,"Computing features…");setTimeout(()=>{if(seq!==CUR.seq)return;
+ try{const r=analyzeData(id.data,id.width,id.height,hyFixed);if(!r){alert("Not enough usable field pixels.");return;}CUR.res=r;render();}finally{setBusy(false);}},20);}
+function onFile(file){if(!file)return;CUR.name=file.name;CUR.file=file;loadImageData(file,(id,w,h)=>{CUR.id=id;showPhoto(id,w,h);analyzeCurrent(null);});}
+$("file").onchange=e=>onFile(e.target.files[0]);
+const dp=$("drop");["dragover","dragenter"].forEach(t=>dp.addEventListener(t,e=>{e.preventDefault();dp.classList.add("over")}));["dragleave","drop"].forEach(t=>dp.addEventListener(t,e=>{e.preventDefault();dp.classList.remove("over")}));
+dp.addEventListener("drop",e=>onFile(e.dataTransfer.files[0]));
+$("showroi").onchange=drawROI;$("showzones").onchange=drawROI;$("showexcl").onchange=drawROI;
+function readZP(){const n=(id,d)=>{const v=parseFloat($(id).value);return isFinite(v)?v:d;};
+ let near=Math.min(80,Math.max(20,n("znear",50)))/100,mid=Math.min(60,Math.max(10,n("zmid",30)))/100;if(near+mid>0.95)mid=0.95-near;
+ ZP.near=near;ZP.mid=mid;let a=Math.max(0,n("zwn",70)),b=Math.max(0,n("zwm",25)),c=Math.max(0,n("zwf",5));const t=a+b+c||1;ZP.wN=a/t;ZP.wM=b/t;ZP.wF=c/t;
+ ZP.gamma=Math.max(0,n("zgam",2));ZP.rel=$("zrel").checked;}
+$("zapply").onclick=()=>{if(CUR.id)analyzeCurrent(CUR.hyFixed);};
+$("zauto").onclick=()=>{if(CUR.id)analyzeCurrent(null);};
+$("zhy").onchange=()=>{if(CUR.id&&CUR.res&&Math.round(CUR.res.hy/CUR.id.height*100)!==Math.round(+$("zhy").value))analyzeCurrent(Math.round(Math.max(0,Math.min(90,+$("zhy").value))/100*CUR.id.height));};
+$("ov").addEventListener("mousedown",e=>{CUR.drag=true;});
+window.addEventListener("mouseup",()=>{if(CUR.drag){CUR.drag=false;if(CUR.res)analyzeCurrent(CUR.res.hy);}});
+$("ov").addEventListener("mousemove",e=>{if(!CUR.drag||!CUR.res)return;const r=$("ov").getBoundingClientRect();CUR.res.hy=Math.max(0,Math.min($("ov").height-20,Math.round((e.clientY-r.top)*$("ov").height/r.height)));drawROI();});
+function activateTab(p){document.querySelectorAll("#tabs button").forEach(b=>b.classList.toggle("on",b.dataset.p===p));document.querySelectorAll(".pane").forEach(x=>x.classList.toggle("on",x.id===p));if(p==="p_charts"&&CUR.res)charts();}
+document.querySelectorAll("#tabs button").forEach(b=>b.onclick=()=>activateTab(b.dataset.p));
+
+function render(){const r=CUR.res,F=r.F;drawROI();
+ $("roiinfo").textContent=`Field region (ROI): ${(F.q_roi_frac*100).toFixed(0)}% of image, sky ${(F.q_sky_frac*100).toFixed(0)}%, horizon at ${(r.hy/r.P.h*100).toFixed(0)}% of height (auto ${(r.hyAuto/r.P.h*100).toFixed(0)}%), excluded tree canopy ${(r.Z.exclFrac*100).toFixed(1)}% of ROI${r.mask.fallback?" – WARNING: too little field found, using whole image minus sky":""}.`;
+ const Z=r.Z,mp=predictModel(F),hu=Z.final;let html="",cls="c-unc",label=LABELS.unc;
+ const warns=[];
+ if(mp){const names=["crop","nsc","nonag"];let pk=mp.top,acc=mp.accepted;
+  if(!acc){label=LABELS.unc;cls="c-unc";}else if(pk===0){label=LABELS.crop;cls="c-crop";}else if(pk===2){label=LABELS.nonag;cls="c-non";}
+  else{cls="c-nsc";label=LABELS.nsc_unc;if(mp.secP&&Math.max(...mp.secP)>=DB.model.sec.tau)label=mp.secP[1]>mp.secP[0]?LABELS.harvested:LABELS.fallow;}
+  html+=`<div class="res ${cls}">${label}</div>`;
+  if(!acc)html+=`<div class="warn">${mp.oodFlag?"Rejected: this photo is unlike every training photo, so the model's answer cannot be trusted.":"Low confidence: below the acceptance limit "+(DB.model.tau*100).toFixed(0)+"%."} Most likely class: <b>${C3[mp.top]}</b> (${(mp.conf*100).toFixed(0)}%).</div>`;
+  html+=`<p class="lg">Calibrated primary probabilities (sum = 100%)</p>`;[0,1,2].forEach(k=>html+=bar(C3[k],mp.p[k]*100,["#4c9a3c","#b07d3a","#888"][k]));
+  if(mp.top===1){html+=`<p class="lg">Conditional on No standing crop (secondary)</p>`;
+   if(mp.secP){html+=bar("Likely harvested",mp.secP[1]*100,"#c28a2d")+bar("Likely fallow",mp.secP[0]*100,"#9c7a4a");}else html+=`<div class="small">Fallow/Harvested model not trained (${DB.model.sec.msg||""}) → uncertain.</div>`;}
+  html+=`<p class="small"><b>Confidence level:</b> ${(mp.conf*100).toFixed(1)}% (acceptance limit ${(DB.model.tau*100).toFixed(0)}% ${DB.model.tauMet?"– chosen so accepted photos reach "+(DB.model.target*100).toFixed(0)+"% accuracy in cross-validation":"– TARGET NOT REACHED; fallback value, unvalidated"}). Model: ${MODELS[DB.model.best].name}, trained on ${DB.model.n} photos.</p>`;
+  if(mp.oodFlag)warns.push("Out of distribution: Mahalanobis² = "+mp.d2.toFixed(0)+" is larger than for every training photo (max "+DB.model.trD[2].toFixed(0)+"). Add similar photos to the training set.");
+  if(DB.model.leak)warns.push("Some class has fewer than 3 independent field IDs, so cross-validation numbers are unreliable.");
+  html+=`<p class="small"><b>Explanation:</b> ${explain(mp,F)}</p>`;
+ } else {
+  const k=hu.key;cls={crop:"c-crop",crop_rows:"c-crop",crop_rows_res:"c-crop",crop_sparse:"c-crop",nonag:"c-non",nsc_unc:"c-nsc",harvested:"c-nsc",fallow:"c-nsc"}[k]||"c-unc";label=LABELS[k];
+  html+=`<div class="res ${cls}">${label}</div>`;
+    html+=zoneHTML(Z);
+  html+=`<p class="lg">Decision tree of the deciding zone (${Z.decidingZone||"–"})</p><ul class="stage-list small">${hu.stages.map(s=>`<li><span class="${s[1]===null?"":s[1]?"ok":"bad"}">${s[1]===null?"–":s[1]?"✔":"✘"}</span> ${s[0]}</li>`).join("")}</ul>`;
+  html+=`<p class="small"><b>Probabilities:</b> Crop – / No standing crop – / Non-agricultural – (train to enable). <b>Fallow vs Harvested:</b> uncertain (no basis without training).</p>`;
+  if(DB.model&&DB.model.ver!==FEATURE_VERSION)warns.push("A saved model was made with an older feature version and is ignored; retrain.");
+ }
+ (Z.warns||[]).forEach(x=>warns.push(x));
+ if(mp&&mp.accepted){const g=["crop","nsc","nonag"][mp.top];if(g!==Z.group)warns.push(`The trained model (whole-field features) says ${GLAB[g]} but the perspective-aware zone analysis says ${GLAB[Z.group]}. Check the zone overlay before trusting either.`);}
+ if(F.q_sky_frac>0.5)warns.push("More than half the frame is sky – aim lower at the field.");
+ if(r.mask.fallback)warns.push("Very little field area detected after removing sky/dark/over-exposed pixels.");
+ if(F.hsv_val_mean<0.15)warns.push("Photo is very dark.");if(F.hsv_val_mean>0.9)warns.push("Photo is very bright / washed out.");
+ if(F.hsv_green_pct>=40&&F.tx_coherence<0.1&&F.tx_sobel_strong<0.08)warns.push("Smooth green surface: could be grass or water weed rather than crop.");
+ html+=warns.map(w=>`<div class="warn">⚠ ${w}</div>`).join("");
+ $("result").innerHTML=html;CUR.label=label;CUR.mp=mp;
+ renderAndroid(label,mp);renderParams();if($("p_charts").classList.contains("on"))charts();
+}
+
+function zoneHTML(Z){const zs=["near","mid","far"],cl={near:"zN",mid:"zM",far:"zF"},nm={near:"NEAR",mid:"MIDDLE",far:"FAR"};
+ let h=`<p class="lg">Zone-wise classification and each zone's contribution</p><table class="ztab"><tr><th>Zone</th><th>Image rows</th><th>Zone result</th><th>Nominal weight</th><th>Effective weight</th><th>ρ (reliability)</th></tr>`;
+ zs.forEach(z=>{const o=Z.zones[z];h+=`<tr><td class="${cl[z]}">${nm[z]}</td><td>${o.rows[0]}–${o.rows[1]}</td><td style="text-align:left">${o.key?LABELS[o.key]:"not analysable (too few pixels)"}</td><td>${(o.w*100).toFixed(0)}%</td><td>${o.wEff!=null?(o.wEff*100).toFixed(1)+"%":"–"}</td><td>${o.rho.toFixed(3)}</td></tr>`;});
+ h+=`</table>`;
+ h+=Object.keys(Z.score).map(g=>bar(GLAB[g]+" – weighted zone vote",Z.score[g]*100,{crop:"#4c9a3c",nsc:"#b07d3a",nonag:"#888",unc:"#aaa"}[g])).join("");
+ h+=`<p class="small"><b>Final</b> = the group with the largest weighted vote (ties go to the nearer zone); the specific label comes from the nearest zone inside that group. Perspective-weighted green coverage ${(Z.perspGreen*100).toFixed(1)}% (weight ((y−horizon)/(H−horizon))<sup>γ</sup>) vs unweighted ${(Z.unweightedGreen*100).toFixed(1)}%.</p>`;
+ h+=`<p class="lg">Zone features</p><table class="ztab"><tr><th>Feature</th><th class="zN">NEAR</th><th class="zM">MIDDLE</th><th class="zF">FAR</th></tr>`;
+ ZONE_TABLE.forEach(([l,k,d])=>{h+=`<tr><td>${l}</td>`+zs.map(z=>{const F=Z.zones[z].F;return `<td>${F?(d==="pct"?(F[k]*100).toFixed(1)+"%":F[k].toFixed(d)):"–"}</td>`;}).join("")+`</tr>`;});
+ return h+`</table>`;}
+function bar(n,p,c){return `<div class="pb">${n}: <b>${p.toFixed(1)}%</b><div><span style="width:${Math.min(100,p)}%;background:${c}"></span></div></div>`;}
+function explain(mp,F){const m=DB.model;if(m.best==="logreg"){return "Strongest evidence for "+C3[mp.top]+": "+mp.ev.slice(0,4).map(e=>`${(e[0])} is ${e[2]>0?"higher":"lower"} than the training average (z=${e[2].toFixed(1)})`).join("; ")+". This is statistical association with your training photos, not proof.";}
+ return "The "+MODELS[m.best].name+" model has no per-feature weights; see the All-parameters tab and compare the values with your labelled samples.";}
+const ANDROID=[["Mean R","rgb_r_mean",2],["Mean G","rgb_g_mean",2],["Mean B","rgb_b_mean",2],["Mean Hue (°)","hsv_hue_mean",1],["Mean Saturation","hsv_sat_mean",3],["Mean Value","hsv_val_mean",3],["Lab L*","lab_L_mean",2],["Lab a*","lab_a_mean",2],["Lab b*","lab_b_mean",2],["ExG","vi_exg_mean",4],["ExR","vi_exr_mean",4],["ExGR","vi_exgr_mean",4],["GLI","vi_gli_mean",4],["VARI","vi_vari_mean",4],["GLCM Contrast (d=1)","tx_glcm_contrast_d1",5],["GLCM Homogeneity (d=1)","tx_glcm_homog_d1",4],["GLCM Energy (d=1)","tx_glcm_energy_d1",4],["GLCM Correlation (d=1)","tx_glcm_corr_d1",4],["Texture Entropy (gray)","tx_gray_entropy",3],["Laplacian Variance","tx_lapvar",2],["Edge Density (Canny)","tx_canny_density",4],["Gradient magnitude (Sobel)","tx_grad_mean",4],["Green-like pixels (%)","hsv_green_pct",1],["Positive-ExG pixels (%)","vi_exg_pos",1]];
+function renderAndroid(label,mp){const F=CUR.res.F;let h=`<tr><th colspan="2" style="text-align:left;font-size:.95rem">AGRICULTURAL LAND CLASSIFICATION – Primary result: ${label}</th></tr><tr><th>Mathematical parameter</th><th>Calculated value</th></tr>`;
+ h+=ANDROID.map(([l,k,d])=>`<tr><td>${l}</td><td>${fmt(F[k],d)}</td></tr>`).join("");
+ h+=`<tr><th colspan="2" style="text-align:left">Classification probabilities</th></tr>`;
+ if(mp){h+=`<tr><td>Crop present</td><td>${(mp.p[0]*100).toFixed(1)}%</td></tr><tr><td>No standing crop</td><td>${(mp.p[1]*100).toFixed(1)}%</td></tr><tr><td>Non-agricultural</td><td>${(mp.p[2]*100).toFixed(1)}%</td></tr>`;
+  if(mp.top===1)h+=mp.secP?`<tr><td>Likely harvested | no standing crop</td><td>${(mp.secP[1]*100).toFixed(1)}%</td></tr><tr><td>Likely fallow | no standing crop</td><td>${(mp.secP[0]*100).toFixed(1)}%</td></tr>`:`<tr><td>Fallow / Harvested</td><td>uncertain</td></tr>`;}
+ else h+=`<tr><td colspan="2" class="small">Not available – model not trained yet (untrained heuristic result above)</td></tr>`;
+ $("android").innerHTML=h;}
+function renderParams(){const rows=CUR.res.rows,groups=[...new Set(rows.map(r=>r.g))];
+ $("params").innerHTML=groups.map((g,i)=>`<details ${i<2?"open":""}><summary>${g} (${rows.filter(r=>r.g===g).length})</summary><table><tr><th>Parameter</th><th>Value</th></tr>${rows.filter(r=>r.g===g).map(r=>`<tr><td>${r.label}${r.train?"":" <span class='small'>(display only)</span>"}</td><td>${fmt(r.v,r.dec)}</td></tr>`).join("")}</table></details>`).join("");}
+$("dlcsv").onclick=()=>{if(!CUR.res)return;const r=CUR.res;const mp=CUR.mp;const head=["image","classification",...(mp?["p_crop","p_no_standing_crop","p_nonagri"]:[]),...r.rows.map(x=>x.k)],
+ vals=[CUR.name,CUR.label,...(mp?mp.p.map(v=>v.toFixed(4)):[]),...r.rows.map(x=>x.v.toFixed(6))];
+ const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([head.join(",")+"\n"+vals.map(v=>'"'+v+'"').join(",")],{type:"text/csv"}));a.download="land_analysis.csv";a.click();};
+/* ---- charts ---- */
+function setup(c){const d=devicePixelRatio||1,w=c.clientWidth,h=c.clientHeight;if(c.width!==Math.round(w*d)||c.height!==Math.round(h*d)){c.width=Math.round(w*d);c.height=Math.round(h*d);}const g=c.getContext("2d");g.setTransform(d,0,0,d,0,0);g.clearRect(0,0,w,h);return[g,w,h];}
+function lineH(c,series,xl){const[g,w,h]=setup(c),pad=22;g.strokeStyle="#d5dbd3";g.beginPath();g.moveTo(pad,4);g.lineTo(pad,h-pad);g.lineTo(w-4,h-pad);g.stroke();
+ const mx=Math.max(1e-9,...series.flatMap(s=>Array.from(s.d)));series.forEach(s=>{g.strokeStyle=s.c;g.lineWidth=1.7;g.beginPath();s.d.forEach((v,i)=>{const X=pad+(w-pad-6)*i/(s.d.length-1),Y=h-pad-(h-pad-6)*v/mx;i?g.lineTo(X,Y):g.moveTo(X,Y);});g.stroke();});
+ g.fillStyle="#889";g.font="10px system-ui";(xl||[]).forEach(([f,t])=>g.fillText(t,pad+(w-pad-6)*f,h-6));return{g,w,h,pad};}
+function barH(c,d,col,xl,vline){const[g,w,h]=setup(c),pad=22;g.strokeStyle="#d5dbd3";g.beginPath();g.moveTo(pad,4);g.lineTo(pad,h-pad);g.lineTo(w-4,h-pad);g.stroke();
+ const mx=Math.max(1e-9,...d),bw=(w-pad-6)/d.length;g.fillStyle=col;d.forEach((v,i)=>{const bh=(h-pad-6)*v/mx;g.fillRect(pad+i*bw+1,h-pad-bh,bw-2,bh);});
+ g.fillStyle="#889";g.font="10px system-ui";(xl||[]).forEach(([f,t])=>g.fillText(t,pad+(w-pad-6)*f,h-6));if(vline!=null){g.strokeStyle="#e33";g.lineWidth=1.5;const X=pad+(w-pad-6)*vline;g.beginPath();g.moveTo(X,4);g.lineTo(X,h-pad);g.stroke();}}
+function charts(){const a=CUR.res.aux;
+ lineH($("h_rgb"),[{d:a.hRGB[0],c:"#d33"},{d:a.hRGB[1],c:"#2a2"},{d:a.hRGB[2],c:"#33d"}],[[0,"0"],[.5,"128"],[1,"255"]]);
+ barH($("h_hue"),Array.from(a.hH),"#8a9a3a",[[0,"0°"],[.25,"90°"],[.5,"180°"],[.75,"270°"]]);
+ lineH($("h_sv"),[{d:a.hS,c:"#38c"},{d:a.hV,c:"#777"}],[[0,"0"],[1,"1"]]);
+ lineH($("h_ab"),[{d:a.hA,c:"#c33"},{d:a.hB,c:"#cb2"}],[[0,"-60"],[.5,"0"],[1,"+60"]]);
+ barH($("h_exg"),Array.from(a.hExg),"#4c9a3c",[[0,"-0.5"],[.33,"0"],[1,"1.0"]],(a.exgThr+0.5)/1.5);
+ barH($("h_gray"),Array.from(a.hGray),"#667",[[0,"0"],[.5,"128"],[1,"255"]]);
+ {const[g,w,h]=setup($("h_glcm")),s=Math.min(w,h)-4;let mx=0;for(const v of a.glcm)mx=Math.max(mx,v);const cs=s/32;for(let i=0;i<32;i++)for(let j=0;j<32;j++){const v=Math.pow(a.glcm[i*32+j]/(mx||1),0.4);g.fillStyle=`rgb(${255-v*215|0},${255-v*120|0},${255-v*215|0})`;g.fillRect(2+j*cs,2+i*cs,cs+.5,cs+.5);}}
+ barH($("h_lbp"),Array.from(a.lbp),"#7a5fa0",[[0,"0"],[.9,"non-uniform"]]);
+ barH($("h_gab"),[3,6].flatMap(l=>[0,45,90,135].map(t=>a.gab[l+"_"+t])),"#4a8aa0",[[0,"λ3: 0 45 90 135"],[.5,"λ6: 0 45 90 135"]]);
+ $("swatches").innerHTML=a.km.map(k=>`<span class="sw" style="background:rgb(${k.rgb})">${k.pct.toFixed(0)}%</span>`).join("")+`<span class="small"> RGB: ${a.km.map(k=>"("+k.rgb+")").join("  ")}</span>`;
+ {const[g,w,h]=setup($("h_sp")),pad=22;const gp=a.sp.map(s=>s[1]/100),ex=a.sp.map(s=>s[0]),L=["far (top)","middle","near (bottom)"];g.font="11px system-ui";
+  L.forEach((l,i)=>{const x=pad+i*(w-pad)/3+10,bw=(w-pad)/3/2-14;g.fillStyle="#4c9a3c";g.fillRect(x,h-pad-(h-pad-14)*Math.max(0,gp[i]),bw,(h-pad-14)*Math.max(0,gp[i]));g.fillStyle="#2a6";g.fillText((gp[i]*100).toFixed(0)+"% ExG>0",x,h-pad-(h-pad-14)*gp[i]-3);
+   g.fillStyle="#b07d3a";const eh=(h-pad-14)*Math.max(0,Math.min(1,(ex[i]+0.1)/0.6));g.fillRect(x+bw+4,h-pad-eh,bw,eh);g.fillText("ExG "+ex[i].toFixed(2),x+bw+4,h-pad-eh-3);g.fillStyle="#445";g.fillText(l,x,h-6);});}}
+window.addEventListener("resize",()=>CUR.res&&$("p_charts").classList.contains("on")&&charts());
+
+/* ---- reference A vs B (Phase 1) ---- */
+const REF={A:null,B:null};
+function onRef(slot,file){if(!file)return;setBusy(true,"Analysing reference "+slot+"…");loadImageData(file,(id,w,h)=>setTimeout(()=>{try{const r=analyzeData(id.data,id.width,id.height,null);REF[slot]=r?{r,name:file.name,w,h}:null;}finally{setBusy(false);}compareRefs();},20));}
+$("refA").onchange=e=>onRef("A",e.target.files[0]);$("refB").onchange=e=>onRef("B",e.target.files[0]);
+function compareRefs(){const A=REF.A,B=REF.B;if(!A||!B){$("refmsg").textContent=(A?"A loaded. ":"")+(B?"B loaded. ":"")+"Load both to compare.";return;}$("refmsg").textContent="";
+ const rows=A.r.rows,out=[];
+ rows.forEach((x,i)=>{const a=x.v,b=B.r.rows[i].v;out.push({g:x.g,label:x.label,a,b,dec:x.dec,rd:Math.abs(a-b)/(Math.abs(a)+Math.abs(b)+1e-9),k:x.k});});
+ const pk=[["rgb_r","R","R"],["rgb_g","G","G"],["rgb_b","B","B"]],pix=[];
+ [["exg","ExG"],["exr","ExR"],["exgr","ExG-ExR"],["gli","GLI"],["vari","VARI"]].forEach(([k,n])=>{const x=A.r.aux.pix[k],y=B.r.aux.pix[k];pix.push([n,x.mean,y.mean,(x.mean-y.mean)/Math.sqrt((x.std**2+y.std**2)/2+1e-12)]);});
+ [["rgb_r_mean","rgb_r_std","Mean R"],["rgb_g_mean","rgb_g_std","Mean G"],["rgb_b_mean","rgb_b_std","Mean B"],["lab_L_mean","lab_L_std","Lab L*"],["lab_a_mean","lab_a_std","Lab a*"],["lab_b_mean","lab_b_std","Lab b*"],["hsv_sat_mean","hsv_sat_std","Saturation"],["hsv_val_mean","hsv_val_std","Value"]].forEach(([m,s,n])=>{
+  pix.push([n,A.r.F[m],B.r.F[m],(A.r.F[m]-B.r.F[m])/Math.sqrt((A.r.F[s]**2+B.r.F[s]**2)/2+1e-12)]);});
+ pix.sort((p,q)=>Math.abs(q[3])-Math.abs(p[3]));
+ const top=out.filter(o=>!o.k.endsWith("_var")&&!o.k.startsWith("q_")&&!o.k.startsWith("tx_lbp_")&&!o.k.startsWith("tx_gab_l")).sort((p,q)=>q.rd-p.rd).slice(0,14);
+ let h=`<p class="small">A = <b>${A.name}</b> (${A.w}×${A.h}, field region ${(A.r.F.q_roi_frac*100).toFixed(0)}%) · B = <b>${B.name}</b> (${B.w}×${B.h}, field region ${(B.r.F.q_roi_frac*100).toFixed(0)}%). Photos are analysed at ≤512 px with the same sky/horizon separation and masks.</p>`;
+ h+=`<div class="grid2"><div><h2>Strongest pixel-level separation (Cohen's d between the two photos' pixel distributions)</h2><table><tr><th>Quantity</th><th>A</th><th>B</th><th>d</th></tr>${pix.slice(0,10).map(p=>`<tr><td>${p[0]}</td><td>${fmt(p[1],3)}</td><td>${fmt(p[2],3)}</td><td><b>${p[3].toFixed(2)}</b></td></tr>`).join("")}</table></div>
+ <div><h2>Largest relative differences in whole-image features |A−B|/(|A|+|B|)</h2><table><tr><th>Feature</th><th>A</th><th>B</th><th>rel.</th></tr>${top.map(o=>`<tr><td>${o.g}: ${o.label}</td><td>${fmt(o.a,o.dec)}</td><td>${fmt(o.b,o.dec)}</td><td><b>${o.rd.toFixed(2)}</b></td></tr>`).join("")}</table></div></div>
+ <p class="note">With only two photographs these are <b>descriptive</b> differences between two images, not evidence that a feature generalises. Real separability needs many independent fields per class (see Training tab). Pixel-level d treats pixels as independent samples, which they are not, so use it for ranking only.</p>
+ <details><summary>Full comparative table (all ${out.length} parameters)</summary><div class="tw"><table><tr><th>Parameter</th><th>A</th><th>B</th></tr>${out.map(o=>`<tr><td>${o.g}: ${o.label}</td><td>${fmt(o.a,o.dec)}</td><td>${fmt(o.b,o.dec)}</td></tr>`).join("")}</table></div></details>
+ <div class="row"><button id="refcsv" class="pri">Download comparison CSV</button></div>`;
+ $("refout").innerHTML=h;$("refcsv").onclick=()=>{const t="group,parameter,key,A,B,relative_difference\n"+out.map(o=>[o.g,'"'+o.label+'"',o.k,o.a,o.b,o.rd.toFixed(4)].join(",")).join("\n");const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([t],{type:"text/csv"}));a.download="reference_comparison.csv";a.click();};}
+/* ---- sensitivity ---- */
+$("runsens").onclick=()=>{if(!CUR.id){alert("Upload a photo first.");return;}setBusy(true,"Running sensitivity tests…");
+ const base=CUR.id,hy=CUR.res.hy,tests=[["Original",d=>d],["Darker (×0.6)",d=>gain(d,.6,.6,.6)],["Brighter (×1.3)",d=>gain(d,1.3,1.3,1.3)],["Warm light (R+10%, B−10%)",d=>gain(d,1.1,1,.9)],["Cool light (R−10%, B+10%)",d=>gain(d,.9,1,1.1)],["Side shadow",d=>shade(d,base.width,base.height)]];
+ const out=[];let i=0;const step=()=>{if(i>=tests.length){fin();return;}const [n,f]=tests[i++],d=f(base.data.slice());const r=analyzeData(d,base.width,base.height,hy,{naive:false});
+  const mp=predictModel(r.F),hu=r.Z.final;out.push({n,F:r.F,mp,hu});$("sensmsg").textContent=`${i}/${tests.length}`;setTimeout(step,5);};
+ const fin=()=>{setBusy(false);const o=out[0];$("sensout").innerHTML=`<table><tr><th>Condition</th><th>Result</th><th>${out[0].mp?"P(crop / NSC / non-ag)":"Heuristic stages"}</th><th>ExG</th><th>Green%</th><th>Lab a*</th><th>Edge dens.</th></tr>${out.map(x=>{const lb=x.mp?(x.mp.accepted?[LABELS.crop,LABELS.nsc_unc,LABELS.nonag][x.mp.top]:LABELS.unc):LABELS[x.hu.key];
+  const same=lb===(out[0].mp?(out[0].mp.accepted?[LABELS.crop,LABELS.nsc_unc,LABELS.nonag][out[0].mp.top]:LABELS.unc):LABELS[out[0].hu.key]);
+  return `<tr><td>${x.n}</td><td class="${same?"ok":"bad"}" style="text-align:left">${lb}</td><td>${x.mp?x.mp.p.map(v=>(v*100).toFixed(0)).join(" / ")+" %":x.hu.stages.map(s=>s[1]?"✔":"✘").join(" ")}</td><td>${fmt(x.F.vi_exg_mean,3)}</td><td>${fmt(x.F.hsv_green_pct,1)}</td><td>${fmt(x.F.lab_a_mean,2)}</td><td>${fmt(x.F.tx_canny_density,3)}</td></tr>`;}).join("")}</table>
+  <p class="small">Green = same class as the original. Any red row shows a lighting/exposure sensitivity that more varied training data (or exposure normalisation) must fix.</p>`;};
+ step();};
+function gain(d,r,g,b){for(let i=0;i<d.length;i+=4){d[i]=Math.min(255,d[i]*r);d[i+1]=Math.min(255,d[i+1]*g);d[i+2]=Math.min(255,d[i+2]*b);}return d;}
+function shade(d,w,h){for(let y=0;y<h;y++)for(let x=0;x<w;x++){const t=Math.max(0,Math.min(1,(x/w-0.4)*3)),m=1-0.5*t,i=4*(y*w+x);d[i]*=m;d[i+1]*=m;d[i+2]*=m;}return d;}
+/* ---- training UI ---- */
+const nt=()=>CUR.res?CUR.res.rows.filter(r=>!r.train).map(r=>r.k):[];
+function sampleFrom(F,rows,name,groupInput){let grp=groupInput.trim();if(!grp&&$("autogrp").checked)grp=name.replace(/\.[^.]+$/,"").replace(/[_\- ]?\d+$/,"");if(!grp)grp=name;
+ const f={};rows.forEach(r=>f[r.k]=+r.v.toFixed(6));return {name,label:$("tlabel").value,group:grp,region:$("treg").value,season:$("tsea").value,f,nt:rows.filter(r=>!r.train).map(r=>r.k)};}
+$("addcur").onclick=()=>{if(!CUR.res){alert("Upload a photo first.");return;}if(!$("tgroup").value.trim())if(!confirm("No field ID typed – photos will be grouped by file name. Continue?"))return;
+ DB.samples.push(sampleFrom(CUR.res.F,CUR.res.rows,CUR.name,$("tgroup").value));dbSave();renderSamples();$("trainmsg").textContent=`Added. ${DB.samples.length} samples.`;};
+$("addmany").onchange=e=>{const files=[...e.target.files];let i=0;const rows=[];setBusy(true,"Adding photos…");
+ const next=()=>{if(i>=files.length){setBusy(false);dbSave();renderSamples();$("trainmsg").textContent=`Added ${files.length}. ${DB.samples.length} samples.`;e.target.value="";return;}
+  const f=files[i++];$("busy").textContent=`Adding photos… ${i}/${files.length}`;loadImageData(f,(id,w,h)=>setTimeout(()=>{const r=analyzeData(id.data,id.width,id.height,null);if(r)DB.samples.push(sampleFrom(r.F,r.rows,f.name,$("tgroup").value));next();},5));};next();};
+function renderSamples(){const S=DB.samples;$("samples").innerHTML=`<table><tr><th>#</th><th>File</th><th>Class</th><th>Field ID</th><th>Region</th><th>Season</th><th></th></tr>${S.map((s,i)=>`<tr><td>${i+1}</td><td>${s.name}</td><td>${s.label}</td><td>${s.group}</td><td>${s.region||""}</td><td>${s.season||""}</td><td><button onclick="DB.samples.splice(${i},1);dbSave();renderSamples()">✕</button></td></tr>`).join("")}</table>`;
+ const c={};S.forEach(s=>c[s.label]=(c[s.label]||0)+1);$("trainmsg").textContent=S.length?`${S.length} samples: `+Object.entries(c).map(([k,v])=>k+" "+v).join(", ")+` · ${new Set(S.map(s=>s.group)).size} field IDs`:"No samples yet.";}
+$("clrbtn").onclick=()=>{if(confirm("Delete all samples and the trained model?")){DB.samples=[];DB.model=null;dbSave();renderSamples();$("trainout").innerHTML="";}};
+$("expbtn").onclick=()=>{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify({featureVersion:FEATURE_VERSION,samples:DB.samples,model:DB.model})],{type:"application/json"}));a.download="land_training_set.json";a.click();};
+$("impfile").onchange=e=>{const f=e.target.files[0];if(!f)return;f.text().then(t=>{const o=JSON.parse(t);DB.samples=DB.samples.concat(o.samples||[]);if(o.model)DB.model=o.model;dbSave();renderSamples();showTrainOut();if(CUR.res)render();});};
+$("trainbtn").onclick=()=>{setBusy(true,"Training and cross-validating…");setTimeout(()=>{try{trainAll(parseFloat($("tgt").value)||0.9);showTrainOut();if(CUR.res)render();}catch(e){$("trainmsg").textContent=e.message;}finally{setBusy(false);}},30);};
+function showTrainOut(){const m=DB.model;if(!m){$("trainout").innerHTML="";return;}
+ const best=m.cmp[0];let h=`<h2>Leave-one-field-out cross-validation (${m.n} photos, ${m.gpc.join("/")} independent field IDs per class)</h2>`;
+ if(m.leak)h+=`<div class="warn">Some class has fewer than 3 independent field IDs – these numbers are not reliable. Collect more fields.</div>`;
+ h+=`<table><tr><th>Model</th><th>Macro-F1</th><th>Accuracy</th><th>Log-loss raw→cal</th><th>ECE raw→cal</th></tr>${m.cmp.map((c,i)=>`<tr><td>${c.name}${i===0?" ✔ selected":""}</td><td>${c.f1.toFixed(3)}</td><td>${c.acc.toFixed(3)}</td><td>${c.ll.toFixed(3)} → ${c.llc.toFixed(3)}</td><td>${c.e0.toFixed(3)} → ${c.e1.toFixed(3)}</td></tr>`).join("")}</table>
+ <p class="small">Random forest, SVM and gradient boosting are compared in the Python pipeline (train.py), not in the browser. Gaussian assumptions are tested there with Shapiro–Wilk; here the Gaussian naive Bayes and Mahalanobis models can be seen competing directly with the discriminative models.</p>`;
+ h+=`<h2>Selected model – per class (cross-validated)</h2><table><tr><th>Class</th><th>n</th><th>Precision</th><th>Recall</th><th>F1</th></tr>${m.per.map((p,k)=>`<tr><td>${C3[k]}</td><td>${p.n}</td><td>${p.p.toFixed(3)}</td><td>${p.r.toFixed(3)}</td><td>${p.f.toFixed(3)}</td></tr>`).join("")}</table>
+ <h2>Confusion matrix (rows = true, columns = predicted)</h2><table><tr><th></th>${C3.map(c=>`<th>${c}</th>`).join("")}</tr>${m.conf.map((r,i)=>`<tr><td>${C3[i]}</td>${r.map((v,j)=>`<td style="background:rgba(47,93,47,${Math.min(.6,v/Math.max(1,m.cnt[i])*.6)})">${v}</td>`).join("")}</tr>`).join("")}</table>`;
+ const fpr=k=>{let fp=0,tn=0;m.conf.forEach((r,i)=>r.forEach((v,j)=>{if(i!==k){if(j===k)fp+=v;else tn+=v;}}));return fp/(fp+tn||1);},fnr=k=>{const r=m.conf[k],t=r.reduce((a,b)=>a+b,0);return (t-r[k])/(t||1);};
+ h+=`<p class="small">False-positive rate: ${C3.map((c,k)=>c+" "+(fpr(k)*100).toFixed(1)+"%").join(" · ")}<br>False-negative rate: ${C3.map((c,k)=>c+" "+(fnr(k)*100).toFixed(1)+"%").join(" · ")}</p>`;
+ h+=`<p class="small"><b>Rejection rule:</b> answer only if top probability ≥ ${(m.tau*100).toFixed(0)}% ${m.tauMet?`(on cross-validation this keeps ${(m.tauInfo.cov*100).toFixed(0)}% of photos at ${(m.tauInfo.acc*100).toFixed(0)}% accuracy; target ${(m.target*100).toFixed(0)}%)`:"(target accuracy NOT reached – fallback value, unvalidated)"}. <b>Secondary (fallow vs harvested):</b> ${m.sec.ok?`logistic regression, cross-validated accuracy ${(m.sec.acc*100).toFixed(0)}% on ${m.sec.n} photos (${m.sec.gf} fallow / ${m.sec.gh} harvested field IDs); answers only if ≥${(m.sec.tau*100).toFixed(0)}%`:m.sec.msg}</p>`;
+ if(m.best==="logreg"){const names=m.st.keep.map(j=>m.keys[j]),d=m.P.d;const imp=names.map((nm,j)=>[nm,Math.max(...[0,1,2].map(k=>Math.abs(m.P.W[k*d+j])))]).sort((a,b)=>b[1]-a[1]).slice(0,12);
+  h+=`<h2>Feature weights (largest |standardised coefficient|) – the learned composite-score weights</h2><table>${imp.map(x=>`<tr><td>${x[0]}</td><td>${x[1].toFixed(3)}</td></tr>`).join("")}</table>`;}
+ h+=`<p class="note">All of the above are cross-validation estimates on <b>your</b> photos. They are only as good as the labels and as broad as the fields/seasons/cameras you add. Re-train after adding more data.</p>`;
+ $("trainout").innerHTML=h;}
+/* ---- method notes ---- */
+$("methodtxt").innerHTML=`<p><b>Pre-processing.</b> Photos are scaled to ≤512 px. Sky is detected in the upper 55% of the frame (blue-ish bright or white-grey pixels). The tree/building/horizon band is cut off at the strongest row-brightness step below the sky (adjustable). Statistics use only field-region pixels that are not too dark (V&lt;0.05) or blown out. These are design constants, not class thresholds.</p>
+<p><b>Colour.</b> RGB moments (mean, median, std, variance, skewness, excess kurtosis), ratios, dominant colours (64-bin share and k-means, k=4). HSV with an S-weighted circular mean hue; fixed hue bands for descriptive “green-like / yellow-brown” shares <i>and</i> adaptive Otsu splits per index (coverage). CIELAB is computed directly in conventional units (D65, L* 0–100), so OpenCV's 8-bit encoded Lab is not involved; the Python engine uses OpenCV's float conversion, which agrees to a few hundredths.</p>
+<p><b>Vegetation indices</b> (not NDVI): ExG=2g−r−b, ExR=1.4r−g, ExGR=ExG−ExR (on chromatic coordinates r=R/(R+G+B)…); GLI=(2G−R−B)/(2G+R+B+ε); VARI=(G−R)/(G+R−B+ε) clipped to [−1,1].</p>
+<p><b>Texture.</b> GLCM (32 levels, 4 angles, d=1 and 4; contrast normalised by (L−1)²), grey-level and LBP entropy, uniform LBP (P=8,R=1), Gabor bank (λ=3 and 6 px on a half-resolution copy, 4 orientations, directionality), Canny edge density (OpenCV-style adaptive thresholds), Sobel gradient, Laplacian variance, spatial frequency √(RF²+CF²), structure-tensor orientation coherence.</p>
+<p><b>Classification.</b> Without training: an <i>untrained heuristic</i> (shown as such, no probabilities). After training: four models (logistic regression, Gaussian naive Bayes, Mahalanobis/shrinkage-LDA, kNN) are compared by leave-one-field-out cross-validation; the best by macro-F1 is calibrated by temperature scaling fitted on the held-out predictions; a rejection threshold is chosen from the cross-validated predictions to hit your target accuracy; fallow-vs-harvested is a separate binary model trained only on those photos. Mahalanobis distance flags photos unlike anything in the training set.</p>
+<p><b>Not claimed.</b> No accuracy figure is built in. Numbers appear only after you train on your own photos. The Python pipeline (train.py in the earlier package) additionally compares GMM-Bayes, random forest, SVM and gradient boosting and exports the model for the Android app.</p>`;
+dbLoad();renderSamples();if(DB.model)showTrainOut();
+window.LL={analyzeData,ZP,analyzeZones,prepare,buildMask,features,detectHorizon,DB,trainAll,predictModel,heuristic};
+</script>
+<script src="crop_rules.js"></script>
+<script src="live.js"></script>
+<script src="dashboard_crop.js"></script>
+</body>
+</html>

@@ -1,0 +1,120 @@
+/* Procedural test frames. These verify that the code runs and changes state
+   correctly. They are cartoons of crops, NOT evidence of real-world accuracy. */
+"use strict";
+
+function rng(seed) { let s = seed >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
+
+class Frame {
+  constructor(w = 224, h = 224) { this.width = w; this.height = h; this.data = new Uint8ClampedArray(w * h * 4); }
+  set(x, y, r, g, b) {
+    x |= 0; y |= 0; if (x < 0 || y < 0 || x >= this.width || y >= this.height) return;
+    const i = 4 * (y * this.width + x); this.data[i] = r; this.data[i + 1] = g; this.data[i + 2] = b; this.data[i + 3] = 255;
+  }
+  fill(fn) { for (let y = 0; y < this.height; y++) for (let x = 0; x < this.width; x++) { const [r, g, b] = fn(x, y); this.set(x, y, r, g, b); } return this; }
+  disc(cx, cy, rad, col) { for (let y = -rad; y <= rad; y++) for (let x = -rad; x <= rad; x++) if (x * x + y * y <= rad * rad) this.set(cx + x, cy + y, ...col); }
+  line(x0, y0, x1, y1, wdt, col) {
+    const L = Math.hypot(x1 - x0, y1 - y0), steps = Math.ceil(L * 2);
+    for (let s = 0; s <= steps; s++) { const t = s / steps, x = x0 + t * (x1 - x0), y = y0 + t * (y1 - y0); for (let k = 0; k < wdt; k++) for (let j = 0; j < wdt; j++) this.set(x + k - wdt / 2, y + j - wdt / 2, ...col); }
+  }
+  // grain head: oriented filled ellipse with spikelet banding along the axis, plus awns
+  head(cx, cy, ang, len, wid, col, R) {
+    const ux = Math.cos(ang), uy = Math.sin(ang), period = Math.max(3, wid * 0.7);
+    for (let t = -len / 2; t <= len / 2; t += 0.5) for (let s = -wid / 2; s <= wid / 2; s += 0.5) {
+      if ((2 * t / len) ** 2 + (2 * s / wid) ** 2 > 1) continue;
+      const m = 1 + 0.22 * Math.sin(2 * Math.PI * t / period) - 0.1 * Math.abs(2 * s / wid);
+      this.set(cx + t * ux - s * uy, cy + t * uy + s * ux, col[0] * m, col[1] * m, col[2] * m);
+    }
+    for (let k = 0; k < 8; k++) {  // awns
+      const t = -len / 2 + (k / 7) * len, side = k % 2 ? 1 : -1, ax = cx + t * ux, ay = cy + t * uy;
+      const a2 = ang + side * 0.35 + (R() - 0.5) * 0.1;
+      this.line(ax, ay, ax + Math.cos(a2) * len * 0.6, ay + Math.sin(a2) * len * 0.6, 1, col.map(c => c * 0.95));
+    }
+  }
+  map(fn) { const f = new Frame(this.width, this.height); f.data.set(this.data); for (let i = 0; i < f.data.length; i += 4) { const [r, g, b] = fn(f.data[i], f.data[i + 1], f.data[i + 2]); f.data[i] = r; f.data[i + 1] = g; f.data[i + 2] = b; } return f; }
+  blur(r) {
+    const { width: w, height: h } = this, f = new Frame(w, h), d = this.data;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const s = [0, 0, 0]; let c = 0;
+      for (let j = -r; j <= r; j++) for (let k = -r; k <= r; k++) { const xx = Math.min(w - 1, Math.max(0, x + k)), yy = Math.min(h - 1, Math.max(0, y + j)), i = 4 * (yy * w + xx); s[0] += d[i]; s[1] += d[i + 1]; s[2] += d[i + 2]; c++; }
+      f.set(x, y, s[0] / c, s[1] / c, s[2] / c);
+    }
+    return f;
+  }
+}
+
+function foliage(seed, base = [55, 95, 40], leaf = [95, 150, 60]) {
+  const R = rng(seed), f = new Frame().fill(() => { const n = (R() - 0.5) * 30; return [base[0] + n, base[1] + n, base[2] + n * 0.5]; });
+  for (let i = 0; i < 40; i++) { // long thin leaf blades
+    const x = R() * 224, y = R() * 224, a = -Math.PI / 2 + (R() - 0.5) * 1.2, L = 40 + R() * 80;
+    f.line(x, y, x + Math.cos(a) * L, y + Math.sin(a) * L, 2, leaf.map(c => c * (0.8 + 0.4 * R())));
+  }
+  return f;
+}
+
+const scenes = {
+  mustard(seed = 1) {
+    const R = rng(seed + 100), f = foliage(seed);
+    for (let c = 0; c < 12; c++) {
+      const cx = 15 + R() * 194, cy = 15 + R() * 194;
+      for (let p = 0; p < 6; p++) f.disc(cx + (R() - 0.5) * 14, cy + (R() - 0.5) * 14, 2 + (R() * 2 | 0), [245, 215 + R() * 15, 25 + R() * 20]);
+    }
+    return f;
+  },
+  wheatGreen(seed = 2) {
+    const R = rng(seed + 200), f = foliage(seed);
+    for (let k = 0; k < 5; k++) f.head(30 + R() * 164, 30 + R() * 164, -Math.PI / 2 + (R() - 0.5) * 0.8, 50 + R() * 15, 10 + R() * 3, [150, 195, 95], R);
+    return f;
+  },
+  wheatRipe(seed = 3) {
+    const R = rng(seed + 300), f = foliage(seed, [120, 100, 55], [175, 150, 90]);
+    for (let k = 0; k < 5; k++) f.head(30 + R() * 164, 30 + R() * 164, -Math.PI / 2 + (R() - 0.5) * 0.8, 50 + R() * 15, 10 + R() * 3, [215, 185, 115], R);
+    return f;
+  },
+  ripeFieldFar(seed = 4) {   // golden, yellow-ish everywhere, heads too small to measure
+    const R = rng(seed + 400), f = foliage(seed, [170, 140, 75], [200, 170, 100]);
+    for (let k = 0; k < 120; k++) f.line(R() * 224, R() * 224, R() * 224, R() * 224, 1, [210, 180, 110]);
+    return f;
+  },
+  youngGreen(seed = 5) { return foliage(seed); },
+  distantWheat(seed = 6) {
+    const R = rng(seed + 600), f = foliage(seed);
+    for (let k = 0; k < 60; k++) f.head(R() * 224, R() * 224, -Math.PI / 2, 8, 2.5, [150, 195, 95], R);
+    return f;
+  },
+  emptyWall(seed = 7) { const R = rng(seed); return new Frame().fill(() => { const n = (R() - 0.5) * 6; return [128 + n, 126 + n, 122 + n]; }); },
+  yellowObject(seed = 8) {   // flat yellow board filling half the box (not flowers)
+    const f = foliage(seed); for (let y = 30; y < 200; y++) for (let x = 40; x < 190; x++) f.set(x, y, 240, 210, 30); return f;
+  },
+  // ---- field views (whole field, no single plant fills the box) ----
+  mustardFieldView(seed = 10) {   // flowering mustard carpet: dense small yellow specks with green gaps
+    const R = rng(seed + 1000), f = foliage(seed);
+    for (let k = 0; k < 1600; k++) f.disc(R() * 224, R() * 224, 1 + (R() < 0.3 ? 1 : 0), [240, 212 + R() * 20, 30 + R() * 25]);
+    return f;
+  },
+  wheatFieldView(seed = 11) {     // ripe wheat seen across the field: many small upright golden heads
+    const R = rng(seed + 1100), f = foliage(seed, [140, 112, 58], [165, 135, 75]);
+    for (let k = 0; k < 900; k++) {
+      const x = R() * 224, y = R() * 224, L = 7 + R() * 7, a = -Math.PI / 2 + (R() - 0.5) * 0.4;
+      f.line(x, y, x + Math.cos(a) * L, y + Math.sin(a) * L, 2 + (R() < 0.4 ? 1 : 0), [225, 192 + R() * 15, 120]);
+    }
+    return f;
+  },
+  goldenSurface(seed = 12) {      // straw-coloured surface with no head structure (bare stubble mat / sand)
+    const R = rng(seed + 1200);
+    return new Frame().fill(() => { const n = (R() - 0.5) * 40; return [190 + n, 160 + n, 95 + n * 0.6]; });
+  },
+  mixed(seed = 9) {
+    const R = rng(seed + 900), f = scenes.mustard(seed);
+    for (let k = 0; k < 4; k++) f.head(30 + R() * 164, 30 + R() * 164, -Math.PI / 2 + (R() - 0.5) * 0.6, 55, 11, [150, 195, 95], R);
+    return f;
+  }
+};
+
+const variants = {
+  blurred: f => f.blur(4),
+  shade: f => f.map((r, g, b) => [r * 0.5, g * 0.5, b * 0.5]),
+  sun: f => f.map((r, g, b) => [r * 1.25 + 10, g * 1.25 + 10, b * 1.25 + 10]),
+  dark: f => f.map((r, g, b) => [r * 0.08, g * 0.08, b * 0.08])
+};
+
+module.exports = { Frame, scenes, variants };

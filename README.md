@@ -1,0 +1,316 @@
+# Live wheat vs mustard check (deterministic, offline)
+
+Point the camera at the crop, or upload a field photo to the dashboard, and the page shows
+**Likely wheat**, **Likely mustard** or **Uncertain**, plus the growth stage and the reason. It uses fixed image-processing rules only: no training, no
+model files, no cloud, no API keys. Preview frames are read into one in-memory canvas,
+analysed, and overwritten. Nothing is saved or uploaded.
+
+> Status: **demo / provisional rules.** The thresholds are hand-set and have been checked
+> only on synthetic frames. Real wheat and mustard footage is needed before anyone relies
+> on the output. A rule score is not a calibrated probability.
+
+**Python / Pydroid 3 version:** see [`pydroid/README.md`](pydroid/README.md). Same rules, identical results on the same pixels.
+
+## Files
+
+| Path | What it is |
+|---|---|
+| `pydroid/` | Python port (`crop_rules.py`, `check_photos.py`, `live_camera.py`) for Pydroid 3 or any Python software |
+| `tests/js_bridge.js` | Runs the JS rules on raw frames for the Python parity test |
+| `web/crop_rules.js` | **All classification logic.** Pure functions with no DOM. Runs in the browser and in Node. |
+| `web/live.js` | Capture UI only: camera, clip playback, clip scan and image batch, all feeding the same `analyzeFrame()` |
+| `web/dashboard_crop.js` | Adds a **Wheat vs mustard** card to the dashboard's photo result. It wraps the dashboard's `render()` and reuses its horizon, so only the field region is analysed. |
+| `web/index.html` | Copy of the mentor's dashboard with a *Live crop check* panel added at the top and the card slot added under *Result*. The dashboard's own code is unchanged. |
+| `reference/Land Categorisation Detection Model.html` | Mentor's original file, untouched |
+| `tests/synthetic_frames.js`, `tests/run_synthetic.js` | Procedural test frames and the Node test runner |
+| `test-images/`, `test-videos/` | Put real footage here, sorted by crop and growth stage (naming guide in each README.txt) |
+
+## Run it
+
+Serve over localhost, because browsers only open the camera on `localhost` or HTTPS:
+
+```bash
+cd "/Users/rachitsoni/Desktop/Internships/EY/Crop detector"
+```
+
+```bash
+python3 -m http.server 8765 --bind 127.0.0.1
+```
+
+Open **http://localhost:8765/web/index.html** in Chrome, click **Start camera** and allow access.
+Hold a flower or grain head inside the white box. When the label is stable the box turns green.
+Yellow boxes mark flower clusters, and cyan boxes mark grain heads.
+
+**Field photos:** use the dashboard's *Drop a field photo here* box as before. The *Result* card now
+starts with **WHEAT vs MUSTARD**, followed by the growth-stage scores and every measurement.
+
+Recorded footage uses the same rules. Open **Test on recorded footage**:
+- *Play a clip live*: the real-time loop on a video file, exactly like the camera.
+- *Scan a clip frame-by-frame*: deterministic seek at the chosen fps. Gives a per-frame table and CSV.
+- *Check images / a folder*: single-frame result per image, no voting. *Analyse* picks the region:
+  field region below the horizon (default, using the dashboard's horizon detector), the whole image,
+  or the centre box. Picking the `test-images` folder reads the truth from the folders
+  (`wheat/<stage>/`, `mustard/<stage>/`, `hard-cases/`). In hard cases Uncertain always counts as OK,
+  and only a wrong crop is flagged. Below the table there are two reports:
+  - **Results by crop and growth stage**: OK / Uncertain / wrong crop for each stage folder.
+  - **Which measurements separate wheat from mustard**: the medians, the best single threshold and
+    its balanced accuracy for each measurement. Use it to set `DEFAULT_CONFIG`. The CSV has every value.
+
+## Calibrating on real photos (all varieties, all stages)
+
+1. Sort photos into `test-images/wheat/1_green_leaves`, `2_heading_green_ears`, `3_ripe_golden` and
+   `test-images/mustard/1_leafy_no_flowers`, `2_flowering`, `3_green_pods`, `4_mature_dry_pods`.
+   Include any variety, plus both close-ups and field views. Use photos from as many **different fields** as possible.
+2. Keep about a third of the fields aside (for example in a `holdout/` copy) and leave them out of the tuning.
+3. Pick the `test-images` folder in *Check images*, read the two reports, and set the thresholds in
+   `DEFAULT_CONFIG` (`crop_rules.js`). Then switch on a stage that is currently off by setting `enabled: true`.
+4. Re-run on the held-out fields. Those numbers are the honest ones.
+
+Synthetic tests (Node ≥ 18, no packages):
+
+```bash
+node tests/run_synthetic.js --sweep
+```
+
+## How the rules work
+
+Live mode analyses the **centre guide box** (60 % of the short side). Dashboard photos use the
+**field region below the horizon**. Either way the region is resampled to 224 px.
+
+Each crop has **growth-stage rules**. The crop's score is its best *enabled* stage:
+
+| Crop | Stage rule | Evidence | Status |
+|---|---|---|---|
+| Mustard | flowering – flower clusters | ≥ 4 separate roundish petal-yellow clusters | on |
+| Mustard | flowering – yellow flower carpet | ≥ 12 % of view petal-yellow, textured, saturation ≥ 0.55 | on |
+| Mustard | leafy, no flowers | broad leaves (survive erosion), low orientation coherence | **measured, off** |
+| Mustard | mature pods | dark brown cover, tangled (low coherence) | **measured, off** |
+| Wheat | grain heads (shape + spikelets) | elongated heads with repeated spikelet structure | on |
+| Wheat | ripe – golden head texture | ≥ 45 % golden + ≥ 10 small upright heads per 10k px + coherence ≥ 0.3 | on |
+| Wheat | green, before heading | narrow parallel blades (high coherence, few broad leaves) | **measured, off** |
+
+The stages marked "off" are still computed and shown, but they cannot produce a label. Green
+leaves and dry pods of the two crops are too easy to confuse to trust hand-set thresholds, so these
+stages wait for the calibration report on real photos. Green pods (mustard) and green ears (wheat)
+currently rely on the close-up shape rules. Ripe barley looks like ripe wheat, and the reason text says so.
+
+Steps for every frame or photo:
+
+1. **Quality gate (physics).** The frame is rejected if the mean luma is < 0.10 or > 0.90, more than 30 %
+   of pixels are clipped, contrast is too low (featureless), sharpness is low (blur/motion), or
+   less than 15 % of the box is plant material. Sharpness is var(Laplacian) / var(luma), so it
+   does not change with exposure. A rejected frame says why (for example "Blurred – hold steady").
+2. **Mustard: flower clusters** (and the flower-carpet rule above). Pixels count as petal-yellow when hue is 45–68°, saturation is ≥ 0.5
+   and brightness is ≥ 60 % of the frame's 95th percentile, so the threshold adapts to shade
+   and sun. These are grouped into connected components (8-connected). A component counts as a flower cluster if
+   it is roundish (elongation ≤ 3.5), at least 2.5 px thick and not too large. A large yellow region counts only
+   if it is internally textured like petals. **Four or more clusters are required.** Yellow
+   area alone is capped at 0.35, so yellow colour can neither pass on its own nor veto another crop.
+   Ripe wheat, straw and yellow objects therefore cannot pass on colour alone.
+3. **Wheat: grain heads.** Candidates are pixels brighter than their local mean, cleaned with a morphological
+   opening that removes awns and leaf edges, then grouped into connected components. Using the
+   PCA axes, a head must have length/width 2.5–14, width ≥ 4 px and length ≥ 25 px. It must also show **repeated
+   spikelet structure along its main axis**: the first autocorrelation peak of the axis profile
+   must be ≥ 0.25 at a lag of 0.3–1.2 × head width. One lone head must also be ≥ 40 px long.
+   Two or more heads give full support. Colour is only weak support.
+4. **Per-frame vote.** A crop gets the vote if its score is ≥ 0.60 and every other crop scores < 0.40.
+   If both crops are strong, or one is strong and the other is in between, the frame is "mixed / conflicting" and gets no vote.
+5. **Stabiliser.** A label is shown only when **4 of the last 5** analysed frames vote for
+   it. A fresh vote for the other crop drops the label at once. A gap of more than 1.5 s clears the history. Hiding the tab or stopping the camera clears it too.
+
+Every number above is in `DEFAULT_CONFIG` at the top of `crop_rules.js`. Pass overrides as
+`analyzeFrame(img, {mustard:{satMin:0.55}})` or `new Stabilizer({vote:{need:3}})`.
+
+**Adding a crop or stage** (rice, saffron…) means adding one entry to the `CROPS` registry with a
+list of `stages`, each `evaluate(ctx, cfg, shared, measurements) → {score, reason}`. The decision,
+voting and calibration report pick it up without other changes.
+
+## Integration API (`crop_rules.js`)
+
+```js
+const r  = CropRules.analyzeFrame({data, width, height});   // RGBA, any size (~224 px recommended)
+// r = {usable, vote:'wheat'|'mustard'|'none', stage, scores, reason, measurements:{...}, quality:{...}, crops:{...}, ms, rulesVersion}
+const st = new CropRules.Stabilizer();
+const s  = st.push(r, timestampMs);  // {label:'wheat'|'mustard'|'uncertain', display, stage, reason, votes}
+CropRules.compareWithDeclaration('saffron', s.label);
+// → consistent | possible_mismatch | inconclusive | not_supported  (+ action: independent_review)
+```
+
+The visual result and the farmer's declaration stay separate. `compareWithDeclaration` is a
+review-routing helper. A mismatch is a reason to check the evidence, not proof of fraud, and
+nothing here decides payout eligibility.
+
+## What was tested (on this Mac, 3 Dec 2026)
+
+### Real photos (v0.3, 94 Wikimedia Commons photos)
+
+135 freely licensed photos were downloaded from Wikimedia Commons (`downloads/commons_raw/`). Each one was
+inspected by eye. 41 were rejected (reasons in `downloads/REJECTED.csv`), and 94 were sorted into the stage
+folders. Authors and licences are in `test-images/SOURCES.csv`. Thresholds were tuned on 65 photos.
+**29 photos (every file whose `_cNNN` number divides by 3) were held out** and scored only once, at the end:
+
+| | v0.2 (hand-set) | v0.3 (tuned) |
+|---|---|---|
+| Holdout, 29 photos | 14 right · 12 Uncertain · **6 wrong crop** | 14 right · 12 Uncertain · **3 wrong crop** |
+| All 94 photos | 48 right · 17 wrong crop | 49 right · 37 Uncertain · 8 wrong crop |
+
+v0.3 changes:
+- Petal hue 45–68° → **48–64°**.
+- Petal brightness floor 0.25 → **0.40**.
+- Ripe-field orientation coherence 0.30 → **0.40**.
+
+Per stage on all 94 photos (v0.3):
+- **Mustard flowering:** 23/40 right, **0 wrong crop**.
+- **Mustard green pods:** 2/2 right.
+- **Wheat ripe:** 9/18 right, 1 wrong crop.
+- **Wheat green and heading:** mostly Uncertain, as expected while those stages are off.
+
+Remaining wrong crops:
+- Ripe barley called wheat (a look-alike that colour and texture cannot separate).
+- Golden stubble called wheat.
+- Tilled soil, green barley, a foggy green wheat field and one ripe wheat field called mustard. False "flower clusters" are still the main weakness.
+
+These are clean, scenic web photos and only 94 of them, so the numbers are a first check. They are
+not survey accuracy. Real DCS photos from many fields are still needed.
+
+**Photos must be prepared the same way.** Shrinking a photo straight to 224 px gives different
+results from shrinking it to 512 px first (as the dashboard does). For example, ripe wheat correct went from 9 to 4.
+The folder check now uses the dashboard's 512 px path. Live camera frames still go straight to 224 px, so the
+live path needs its own check on real clips.
+
+- **v0.2 (growth stages + dashboard): 35/35 synthetic checks pass.** These add a flowering-mustard
+  field view, a ripe-wheat field view (also in shade) and a plain golden surface that must stay Uncertain.
+  In the 20-seed sweep, both field views were 20/20 correct and the golden surface stayed Uncertain 20/20.
+  The colour-only mustard false positives on the golden field dropped from 2/20 to 0/20.
+  In the browser, dashboard uploads of synthetic field photos (sky + field) gave ripe wheat → Likely wheat,
+  mustard carpet → Likely mustard, golden surface → Uncertain. The folder batch with the calibration
+  report gave 12/12, and there were no console errors. The real photo in your screenshot could not be
+  used: the dashboard's zone overlays tint it, which changes the colours.
+- **v0.1, Node, synthetic frames: 31/31 checks pass.** The checks cover flowering mustard (including shade ×0.5 and
+  sun ×1.25), green and ripe golden wheat heads, a ripe field with no measurable heads, young
+  green plants, distant tiny heads, a flat yellow object, mixed mustard+wheat, an empty wall, blurred
+  frames and underexposure. They also cover vote sequences: settle then move away, one blurred frame inside wheat, a
+  mustard→wheat transition, alternating cues, stale-gap clearing, and the declaration comparison.
+- **Robustness sweep on 20 unseen random seeds per scene (single frames):**
+  mustard 18/20 correct; green wheat 19/20; ripe golden wheat only 10/20 (the rest Uncertain);
+  young green 20/20 Uncertain; distant wheat 19/20; yellow object 20/20; mixed 20/20; ripe
+  field without heads 17/20, but **2/20 called mustard** (yellow straw fragments). That last case is
+  the weakest point to check on real footage.
+- **Browser (Chrome engine, in-app pane):** a synthetic WebM clip (mustard → wall → wheat → blur →
+  young green → ripe wheat) was scanned frame-by-frame at 5 fps. Labels appeared after 4 frames,
+  cleared within 1–2 frames of the wall or blur, stayed Uncertain on young green, and the ripe-wheat
+  segment stayed Uncertain (a miss, not a wrong crop). The live clip playback loop and the overlay
+  were also exercised, as was the image batch check (5/5 as expected). There were no console errors. Analysis takes about 2–5 ms per
+  frame at 224 px.
+
+### Fresh test set (batch 2, 6 Dec 2026) – photos never used for tuning
+
+Batch 2 is 172 new Commons photos. After visual review, 49 were rejected (listed in `downloads/batch2_raw/REJECTED.csv`).
+The 123 kept are in `test-images-batch2/`: 48 wheat, 42 mustard and 33 look-alikes (rye, oats, triticale, barley, sunflower, stubble, paddy, wild charlock).
+The rules were **not changed** after seeing these results.
+
+**Overall**
+
+| Run | OK | Uncertain | Wrong crop |
+|---|---|---|---|
+| Python (Pillow) | 60 | 35 | **28 (23 %)** |
+| Browser | 61 | 35 | **27 (22 %)** |
+
+On the identical pixels, Python and the JS gave the same answer for all 123 photos. The batch-1 photos the rules were tuned on had only 8 of 94 wrong (9 %), so **the v0.3 thresholds do not carry over to new photos well**.
+
+**By group (browser):**
+
+| Group | Photos | OK | Wrong |
+|---|---|---|---|
+| Mustard flowering | 35 | 28 | 0 |
+| Mustard leafy | 6 | 0 | 1 (Python: 4, read as grain heads) |
+| Wheat ripe | 21 | 11 | 2 |
+| Wheat heading (green ears) | 22 | 2 | **9** |
+| Wheat green | 5 | 1 | 0 |
+| Look-alikes | 33 | 18 | 15 |
+
+**What fails:**
+
+1. **Green or yellow-green wheat ears are read as mustard flowers.** The flower-cluster rule fires on sunlit spikelets whose colour falls inside the petal hue and saturation window.
+2. **Sunflowers give "mustard"**: 4 of 5. Colour and cluster rules cannot separate them. In the rabi season, the crop calendar can.
+3. **Rye, oats and triticale** give mustard or wheat. Like barley, they are indistinguishable from wheat with these cues.
+4. **Leafy mustard and seedlings** sometimes give "wheat": leaf edges pass as grain heads.
+
+Full Python results for v0.3 are in `test-images-batch2_results_python_v0.3.csv`. Note that Python v0.3 did not yet convert colour profiles (see below).
+
+### v0.4 fix (6 Dec 2026): wheat ears no longer read as mustard flowers
+
+**Change.** Flower clusters now count only if they look like petals **as a group**: the cluster pixels must either
+- have a mean saturation of at least **0.72** (`vividSat`), or
+- be at least **0.10** brighter than their surroundings (`vividLift`; luma minus the local mean, window 3 % of the size).
+
+Sunlit yellow-green wheat, barley and rye ears form clusters too, but they are duller and blend in, so these clusters now produce the reason *"Yellow-green clusters, but too dull / not standing out for flowers"*.
+
+The "yellow flower carpet" rule now needs petal saturation of at least **0.76** (it was 0.55; ripe barley passed).
+
+**Method.** All 217 photos (batch 1 + batch 2) were split by number:
+- photos whose number is divisible by 3 are **held out** (73 photos) and were not used to pick any value;
+- the thresholds were chosen by grid search on the other 144 photos, maximising (correct − 3 × wrong).
+
+The values were taken from the middle of a flat region of good results, not from a single best point.
+
+**Colour-profile bug found on the way.** 77 test photos carry an embedded colour profile (Adobe RGB, P3 and others). The browser converts them to sRGB; the Python port did not, so it saw those photos as duller.
+Python now converts every photo to sRGB (`to_srgb`), and all tuning was redone on corrected colours. Phone cameras also embed P3 / sRGB profiles, so this matters in the field too.
+
+**Results (same photos, v0.3 → v0.4):**
+
+| Set | v0.3: OK / Uncertain / Wrong | v0.4: OK / Uncertain / Wrong |
+|---|---|---|
+| **Held out, 73 photos (Python)** | 35 / 29 / **9** | 35 / 34 / **4** |
+| Held out, 73 photos (browser) | – | 36 / 32 / 5 |
+| All 217 (Python) | 103 / 76 / 38 | 105 / 92 / 20 |
+| All 217 (browser) | 110 / 72 / 35 | 110 / 87 / 20 |
+
+On identical pixels, Python and JS agree on every photo; the browser figures differ slightly only because the browser shrinks photos differently.
+
+**By group, all 217, Python:**
+
+| Group | Photos | v0.3: OK / Wrong | v0.4: OK / Wrong |
+|---|---|---|---|
+| Wheat, heading (green ears) | 29 | 4 / **8** | 7 / **2** |
+| Wheat, ripe | 39 | 20 / 4 | 20 / **0** |
+| Look-alikes | 51 | 30 / 21 | 38 / 13 |
+| Mustard, flowering | 75 | **44** / 0 | **37** / 0 |
+| Mustard, green pods | 3 | 2 / 0 | 0 / 0 |
+
+**The cost.** Seven flowering-mustard photos and both pod photos that used to be found now show **Uncertain**, mostly pale or white-flowered ones such as taramira. A miss is the safer error here: it sends the case to review instead of giving a wrong crop.
+
+**Still wrong in v0.4 (Python, 20 photos):**
+- sunflowers → mustard (3) or wheat (1);
+- barley, oats, rye and stubble → wheat (10);
+- leafy mustard → wheat (4; leaf edges read as grain heads);
+- foggy green wheat c066 → mustard;
+- 2 wheat-ear close-ups → mustard.
+
+Sunflowers need a different cue: a brown centre disc, or simply the season, since mustard is a rabi crop. Barley, oats and rye can't be separated from wheat with these rules at all.
+
+Results files: `test-images_results_python_v0.4.csv` and `test-images-batch2_results_python_v0.4.csv`.
+
+## Not verified yet
+
+- **Survey-style photos.** v0.3 was tuned on 65 web photos and checked on 29 others. Real DCS photos are needed.
+- **Every growth stage on real photos.** The three stages marked "off" have no real data behind
+  them at all. The "on" stages have thresholds chosen on synthetic frames only.
+
+- **Real crop recognition.** No real wheat or mustard images or clips were available. `test-images/` and
+  `test-videos/` contain only READMEs. Every threshold needs tuning on real footage, especially
+  the spikelet-period range, the yellow hue/saturation band, and the ripe-wheat false-mustard risk.
+- **Live webcam.** The in-app test browser blocks cameras, so *Start camera* was not run against a
+  real camera. The code path is standard `getUserMedia`. Run it yourself in Chrome as above.
+- **Company integration.** No company repository was in this workspace. The camera entry point,
+  the photo-in-photo and centroid plot-check interfaces, and Python/Android dependency limits are
+  still unknown, as is whether the insurance flow needs one saved evidence photo alongside live mode.
+- **Android / Pydroid.** Not run. Options, in order of effort:
+  1. Phone Chrome. It needs HTTPS (or `localhost`) for the camera. On an Android Studio emulator, run
+     `adb reverse tcp:8765 tcp:8765` and open `http://localhost:8765/web/index.html` in the
+     emulator's Chrome, with the emulator camera set to *Webcam0*.
+  2. A native app with CameraX `ImageAnalysis`. Convert the YUV frame to RGBA, crop the guide box and call the
+     same rules, either in a WebView or by porting `crop_rules.js` (about 400 lines of plain array maths) to Kotlin.
+  3. Pydroid. Live camera access and library support there are unverified. A NumPy port of the same
+     rules would be straightforward, but the camera loop is the open question.
+- Processing speed and camera behaviour on a **physical survey phone**.
