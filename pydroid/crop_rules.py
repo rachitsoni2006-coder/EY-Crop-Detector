@@ -1,0 +1,784 @@
+"""crop_rules.py - wheat vs mustard, deterministic rules (Python port of web/crop_rules.js).
+
+Same rules, thresholds, rounding and reason strings as the browser version (RULES_VERSION below).
+No training, no pretrained model, no network. Needs numpy; Pillow only for loading photos.
+Optional speed-ups (used automatically if installed): opencv-python or scipy for connected components.
+
+Use from your own Python code:
+    import crop_rules as cr
+    r = cr.analyze_photo("photo.jpg")            # same path as the photo dashboard (field below horizon)
+    print(cr.display_label(r), r["reason"])
+    r = cr.analyze_frame(rgb_uint8_array)        # any H x W x 3 RGB array, already cropped to the crop
+"""
+import copy
+import math
+import time
+from decimal import Decimal, ROUND_HALF_UP
+
+import numpy as np
+
+RULES_VERSION = "0.4.0-provisional"
+
+# --------------------------------------------------------------------------
+# Configuration (all tunable) - identical to DEFAULT_CONFIG in crop_rules.js
+# --------------------------------------------------------------------------
+DEFAULT_CONFIG = {
+    "analysisSize": 224,          # crop is resampled to this many px (longest side)
+    "quality": {
+        "minMeanLuma": 0.10, "maxMeanLuma": 0.90, "maxClipFrac": 0.30,
+        "minContrast": 0.035, "minSharpness": 0.12, "minPlantFrac": 0.15,
+    },
+    "mustard": {
+        "hueMin": 48, "hueMax": 64, "satMin": 0.50, "valMinAbs": 0.40, "valRel": 0.60,
+        "minBlobArea": 5, "maxClusterFrac": 0.06, "maxElongation": 3.5, "minFill": 0.25,
+        "minClusterWidth": 2.5, "bigBlobMinTexture": 0.18, "minClusters": 4, "fullYellowFrac": 0.03,
+        "vividSat": 0.72, "vividLift": 0.10, "liftRadiusFrac": 0.03,   # v0.4: clusters must be vivid OR stand out
+    },
+    "wheat": {
+        "localRadiusFrac": 0.06, "localDelta": 0.015, "minArea": 80, "minLength": 25,
+        "maxAreaFrac": 0.12, "minElongation": 2.5, "maxElongation": 14, "minWidth": 4,
+        "minRectFill": 0.45, "minPeriodicity": 0.25, "lagPerWidth": [0.3, 1.2],
+        "minProfileStd": 0.012, "minHeads": 2, "singleHeadMinLength": 40,
+    },
+    "field": {
+        "textureGrad": 0.15,
+        "goldHue": [25, 52], "goldSat": [0.18, 0.65], "goldValMin": 0.30,
+        "brownHue": [10, 45], "brownValMax": 0.30,
+        "tensorRadius": 3,
+        "smallHead": {"minArea": 8, "minLength": 6, "maxLength": 30, "minElongation": 2.2, "minWidth": 1.5, "localDelta": 0.06},
+        "mustardFlowerField": {"minPetalCover": 0.12, "minPetalTexture": 0.15, "minPetalSat": 0.76},
+        "wheatRipeField": {"minGoldenCover": 0.45, "maxPetalCover": 0.03, "minHeadDensity": 10, "minCoherence": 0.40},
+        # measured but switched off until real photos give thresholds
+        "wheatVegetative": {"enabled": False, "minGreenCover": 0.5, "maxBroadLeaf": 0.35, "minCoherence": 0.35},
+        "mustardVegetative": {"enabled": False, "minGreenCover": 0.5, "minBroadLeaf": 0.55, "maxCoherence": 0.30},
+        "mustardMature": {"enabled": False, "minBrownCover": 0.35, "maxCoherence": 0.25, "maxGoldenCover": 0.35},
+    },
+    "decision": {"accept": 0.60, "rivalMax": 0.40},
+    "vote": {"window": 5, "need": 4, "staleMs": 1500},
+}
+
+
+def merge_config(base, over=None):
+    out = copy.deepcopy(base)
+    for k, v in (over or {}).items():
+        out[k] = merge_config(base[k], v) if isinstance(v, dict) and isinstance(base.get(k), dict) else v
+    return out
+
+
+# --------------------------------------------------------------------------
+# Small helpers that reproduce JavaScript number behaviour exactly
+# --------------------------------------------------------------------------
+def clamp01(x):
+    return 0.0 if x < 0 else 1.0 if x > 1 else x
+
+
+def soft(x, full):
+    return clamp01(x / full if full > 0 else 0.0)
+
+
+def js_round(x):
+    """Math.round: halves go up."""
+    return int(math.floor(x + 0.5))
+
+
+def js_fixed(x, d):
+    """Number(x.toFixed(d)): exact decimal value, ties away from zero."""
+    return float(Decimal(float(x)).quantize(Decimal(1).scaleb(-d), rounding=ROUND_HALF_UP))
+
+
+def js_fixed_str(x, d):
+    return str(Decimal(float(x)).quantize(Decimal(1).scaleb(-d), rounding=ROUND_HALF_UP))
+
+
+def f32(a):
+    """Store as float32 (like Float32Array), keep computing in float64."""
+    return np.asarray(a, dtype=np.float64).astype(np.float32).astype(np.float64)
+
+
+# --------------------------------------------------------------------------
+# Shared per-frame context
+# --------------------------------------------------------------------------
+def compute_context(img):
+    a = np.asarray(img)
+    if a.ndim != 3 or a.shape[2] < 3:
+        raise ValueError("expected an H x W x 3 (RGB) or H x W x 4 (RGBA) uint8 array")
+    h, w = a.shape[:2]
+    n = w * h
+    r = a[:, :, 0].astype(np.float64) / 255
+    g = a[:, :, 1].astype(np.float64) / 255
+    b = a[:, :, 2].astype(np.float64) / 255
+    mx = np.maximum(np.maximum(r, g), b)
+    mn = np.minimum(np.minimum(r, g), b)
+    df = mx - mn
+    V = mx
+    S = np.where(mx > 0, df / np.where(mx > 0, mx, 1), 0.0)
+    sdf = np.where(df > 0, df, 1)
+    hu = np.where(mx == r, 60 * (g - b) / sdf,
+                  np.where(mx == g, 60 * (b - r) / sdf + 120, 60 * (r - g) / sdf + 240))
+    hu = np.where(df > 0, hu, 0.0)
+    hu = np.where(hu < 0, hu + 360, hu)
+    y = 0.299 * r + 0.587 * g + 0.114 * b
+    clip = int(np.count_nonzero((y < 0.03) | (y > 0.97)))
+    exg = (2 * g - r - b) / (r + g + b + 1e-6)
+    vh = np.bincount(np.minimum(255, np.floor(mx * 255).astype(np.int64)).ravel(), minlength=256)
+    meanY = float(y.sum()) / n
+    varY = max(0.0, float((y * y).sum()) / n - meanY * meanY)
+    acc = np.cumsum(vh)
+    hit = np.nonzero(acc >= 0.95 * n)[0]
+    vP95 = hit[0] / 255 if len(hit) else 1.0
+
+    H, S, V, Y, EXG = f32(hu), f32(S), f32(V), f32(y), f32(exg)
+
+    # Sobel gradient and Laplacian on luma (interior pixels only)
+    mag = np.zeros((h, w)); GX = np.zeros((h, w)); GY = np.zeros((h, w))
+    lapVar = 0.0
+    if h > 2 and w > 2:
+        c = Y[1:-1, 1:-1]
+        tl, t_, tr = Y[:-2, :-2], Y[:-2, 1:-1], Y[:-2, 2:]
+        l_, r_ = Y[1:-1, :-2], Y[1:-1, 2:]
+        bl, b_, br = Y[2:, :-2], Y[2:, 1:-1], Y[2:, 2:]
+        gx = (tr + 2 * r_ + br) - (tl + 2 * l_ + bl)
+        gy = (bl + 2 * b_ + br) - (tl + 2 * t_ + tr)
+        mag[1:-1, 1:-1] = np.sqrt(gx * gx + gy * gy)
+        GX[1:-1, 1:-1] = gx; GY[1:-1, 1:-1] = gy
+        L = 4 * c - l_ - r_ - t_ - b_
+        lapN = L.size
+        lapVar = float((L * L).sum()) / lapN - (float(L.sum()) / lapN) ** 2
+    mag, GX, GY = f32(mag), f32(GX), f32(GY)
+
+    green = (EXG > 0.04) & (V > 0.08)
+    yellowish = (H >= 20) & (H <= 75) & (S >= 0.18) & (V >= 0.2)
+    plant = int(np.count_nonzero(green | yellowish))
+    return {
+        "w": w, "h": h, "n": n, "H": H, "S": S, "V": V, "Y": Y, "exg": EXG,
+        "mag": mag, "GX": GX, "GY": GY, "vP95": vP95,
+        "stats": {"meanLuma": meanY, "contrast": math.sqrt(varY), "clipFrac": clip / n,
+                  "sharpness": lapVar / (varY + 1e-6), "plantFrac": plant / n},
+    }
+
+
+# --------------------------------------------------------------------------
+# Connected components (8-connected) + PCA shape of each blob
+# --------------------------------------------------------------------------
+def _label(mask):
+    m = mask.astype(np.uint8)
+    try:
+        import cv2
+        k, lab = cv2.connectedComponents(m, connectivity=8)
+        return lab.astype(np.int64), k - 1
+    except Exception:
+        pass
+    try:
+        from scipy import ndimage
+        lab, k = ndimage.label(m, structure=np.ones((3, 3), dtype=int))
+        return lab.astype(np.int64), int(k)
+    except Exception:
+        pass
+    # pure-Python fallback (slower, no extra packages)
+    h, w = m.shape
+    lab = np.zeros((h, w), dtype=np.int64)
+    flat, out = m.ravel(), lab.ravel()
+    k = 0
+    for s in np.flatnonzero(flat):
+        if out[s]:
+            continue
+        k += 1
+        out[s] = k
+        stack = [int(s)]
+        while stack:
+            i = stack.pop()
+            y, x = divmod(i, w)
+            for yy in (y - 1, y, y + 1):
+                if yy < 0 or yy >= h:
+                    continue
+                base = yy * w
+                for xx in (x - 1, x, x + 1):
+                    if 0 <= xx < w:
+                        j = base + xx
+                        if flat[j] and not out[j]:
+                            out[j] = k
+                            stack.append(j)
+    return lab, k
+
+
+def components(mask, min_area):
+    """Blobs of a boolean mask. Returns (blobs, labels); blob['id'] indexes labels."""
+    lab, k = _label(mask)
+    if k == 0:
+        return [], lab
+    h, w = mask.shape
+    L = lab.ravel()
+    sel = L > 0
+    ids = L[sel]
+    yy, xx = np.divmod(np.flatnonzero(sel), w)
+    xx = xx.astype(np.float64); yy = yy.astype(np.float64)
+    cnt = lambda wt=None: np.bincount(ids, weights=wt, minlength=k + 1)
+    a, sx, sy = cnt(), cnt(xx), cnt(yy)
+    sxx, syy, sxy = cnt(xx * xx), cnt(yy * yy), cnt(xx * yy)
+    x0 = np.full(k + 1, w); x1 = np.full(k + 1, -1); y0 = np.full(k + 1, h); y1 = np.full(k + 1, -1)
+    xi, yi = xx.astype(np.int64), yy.astype(np.int64)
+    np.minimum.at(x0, ids, xi); np.maximum.at(x1, ids, xi)
+    np.minimum.at(y0, ids, yi); np.maximum.at(y1, ids, yi)
+    blobs = []
+    for i in range(1, k + 1):
+        ar = int(a[i])
+        if ar < min_area:
+            continue
+        mx, my = sx[i] / ar, sy[i] / ar
+        cxx, cyy, cxy = sxx[i] / ar - mx * mx, syy[i] / ar - my * my, sxy[i] / ar - mx * my
+        tr = (cxx + cyy) / 2
+        dt = math.sqrt(((cxx - cyy) / 2) ** 2 + cxy * cxy)
+        l1, l2 = tr + dt, max(tr - dt, 1 / 12)
+        length, width = math.sqrt(12 * l1), math.sqrt(12 * l2)
+        blobs.append({
+            "id": i, "area": ar, "cx": mx, "cy": my,
+            "x0": int(x0[i]), "x1": int(x1[i]), "y0": int(y0[i]), "y1": int(y1[i]),
+            "fill": ar / ((x1[i] - x0[i] + 1) * (y1[i] - y0[i] + 1)),
+            "length": length, "width": width, "elongation": length / width,
+            "angle": 0.5 * math.atan2(2 * cxy, cxx - cyy),
+        })
+    return blobs, lab
+
+
+def box_mean(src, r):
+    """Integral-image box filter, window clipped at the border."""
+    h, w = src.shape
+    I = np.zeros((h + 1, w + 1))
+    I[1:, 1:] = np.cumsum(np.cumsum(src, axis=1), axis=0)
+    xs, ys = np.arange(w), np.arange(h)
+    xa, xb = np.maximum(0, xs - r), np.minimum(w, xs + r + 1)
+    ya, yb = np.maximum(0, ys - r), np.minimum(h, ys + r + 1)
+    s = I[yb][:, xb] - I[ya][:, xb] - I[yb][:, xa] + I[ya][:, xa]
+    return f32(s / np.outer(yb - ya, xb - xa))
+
+
+def morph(mask, erode):
+    """3x3 erosion or dilation; outside the image counts as 0."""
+    h, w = mask.shape
+    p = np.zeros((h + 2, w + 2), dtype=bool)
+    p[1:-1, 1:-1] = mask
+    out = np.ones((h, w), dtype=bool) if erode else np.zeros((h, w), dtype=bool)
+    for dy in range(3):
+        for dx in range(3):
+            win = p[dy:dy + h, dx:dx + w]
+            out = (out & win) if erode else (out | win)
+    return out
+
+
+def axis_periodicity(ctx, b, mask):
+    """Spikelet repetition along a blob's main axis (autocorrelation of the luma profile)."""
+    Y, w, h = ctx["Y"], ctx["w"], ctx["h"]
+    ux, uy = math.cos(b["angle"]), math.sin(b["angle"])
+    vx, vy = -uy, ux
+    half = 0.45 * b["length"]
+    offs = (-0.25 * b["width"], 0.0, 0.25 * b["width"])
+    prof = []
+    t = -half
+    while t <= half:
+        s, c = 0.0, 0
+        for o in offs:
+            x = js_round(b["cx"] + t * ux + o * vx)
+            y = js_round(b["cy"] + t * uy + o * vy)
+            if x < 0 or y < 0 or x >= w or y >= h or not mask[y, x]:
+                continue
+            s += Y[y, x]; c += 1
+        if c:
+            prof.append(s / c)
+        t += 1
+    L = len(prof)
+    if L < 12:
+        return 0.0, 0.0, 0
+    win = max(5, js_round(1.5 * b["width"])) | 1
+    hw = win >> 1
+    p = np.array(prof)
+    d = np.empty(L)
+    for i in range(L):
+        lo, hi = max(0, i - hw), min(L, i + hw + 1)
+        d[i] = p[i] - p[lo:hi].sum() / (hi - lo)
+    d -= d.sum() / L
+    v0 = float((d * d).sum())
+    std = math.sqrt(v0 / L)
+    if v0 <= 0:
+        return 0.0, std, 0
+    max_lag = L // 3
+    ac = np.zeros(max_lag + 2)
+    for k in range(1, min(max_lag + 1, L - 1) + 1):
+        ac[k] = (float(np.dot(d[:L - k], d[k:])) / (L - k)) / (v0 / L)
+    k = 1
+    while k <= max_lag and ac[k] > 0:
+        k += 1
+    while k <= max_lag:
+        if ac[k] > 0 and ac[k] >= ac[k - 1] and ac[k] >= ac[k + 1]:
+            return float(ac[k]), std, k
+        k += 1
+    return 0.0, std, 0
+
+
+# --------------------------------------------------------------------------
+# Close-up cues (one plant fills the view)
+# --------------------------------------------------------------------------
+def _petal_mask(ctx, mc):
+    vthr = max(mc["valMinAbs"], mc["valRel"] * ctx["vP95"])
+    H, S, V = ctx["H"], ctx["S"], ctx["V"]
+    return (H >= mc["hueMin"]) & (H <= mc["hueMax"]) & (S >= mc["satMin"]) & (V >= vthr)
+
+
+def mustard_closeup(ctx, c, shared):
+    n = ctx["n"]
+    ym = _petal_mask(ctx, c)
+    shared["mustardMask"] = ym
+    yc = int(ym.sum())
+    sat_sum = float(ctx["S"][ym].sum())
+    blobs, lab = components(ym, c["minBlobArea"])
+    tex = np.bincount(lab.ravel(), weights=(ctx["mag"] > 0.25).ravel().astype(np.float64)) if blobs else None
+    if blobs:   # per-cluster colour: petals are vivid and brighter than the leaves around them
+        L = lab.ravel()
+        csat = np.bincount(L, weights=ctx["S"].ravel())
+        lr = max(2, js_round(c["liftRadiusFrac"] * max(ctx["w"], ctx["h"])))
+        clift = np.bincount(L, weights=(ctx["Y"] - box_mean(ctx["Y"], lr)).ravel())
+    clusters, big = [], 0
+    for b in blobs:
+        if b["area"] <= c["maxClusterFrac"] * n:
+            if (b["elongation"] <= c["maxElongation"] and b["fill"] >= c["minFill"] and b["width"] >= c["minClusterWidth"]
+                    ):
+                clusters.append(b)
+        elif tex[b["id"]] / b["area"] >= c["bigBlobMinTexture"]:
+            clusters.append(b); big += 1
+    # the clusters together must look like petals: vivid on average OR clearly brighter than their surroundings
+    # (sunlit yellow-green wheat / barley ears form clusters too, but they are duller and blend in)
+    ca = sum(b["area"] for b in clusters)
+    agg_sat = sum(csat[b["id"]] for b in clusters) / ca if ca else 0.0
+    agg_lift = sum(clift[b["id"]] for b in clusters) / ca if ca else 0.0
+    vivid = agg_sat >= c["vividSat"] or agg_lift >= c["vividLift"]
+    dull = len(clusters) + big >= c["minClusters"] and not vivid
+    ncl = 0 if dull else len(clusters) + big
+    yellow_frac, mean_sat = yc / n, (sat_sum / yc if yc else 0.0)
+    key = soft(ncl, c["minClusters"])
+    score = 0.55 * key + 0.2 * soft(yellow_frac, c["fullYellowFrac"]) + 0.25 * clamp01((mean_sat - c["satMin"]) / 0.2)
+    if ncl < c["minClusters"]:
+        score = min(score, 0.35)
+    if yc == 0:
+        score = 0.0
+    return {
+        "score": score, "key": key,
+        "reason": f"Yellow flower clusters visible ({ncl})" if ncl >= c["minClusters"]
+        else "Yellow-green clusters, but too dull / not standing out for flowers (wheat or barley ears?)" if dull
+        else ("Some yellow, but not enough separate flower clusters" if yc else ""),
+        "evidence": {"clusters": ncl, "yellowFrac": js_fixed(yellow_frac, 4), "meanSat": js_fixed(mean_sat, 3),
+                     "clusterSat": js_fixed(agg_sat, 3), "clusterLift": js_fixed(agg_lift, 3)},
+        "boxes": [{"x0": b["x0"], "y0": b["y0"], "x1": b["x1"], "y1": b["y1"]} for b in ([] if dull else clusters)],
+    }
+
+
+def wheat_closeup(ctx, c, shared):
+    Y, H, S, V, w, h, n = ctx["Y"], ctx["H"], ctx["S"], ctx["V"], ctx["w"], ctx["h"], ctx["n"]
+    ym = shared.get("mustardMask")
+    if ym is None:
+        ym = np.zeros((h, w), dtype=bool)
+    r = max(3, js_round(c["localRadiusFrac"] * max(w, h)))
+    lm = box_mean(Y, r)
+    colour_ok = (H >= 20) & (H <= 140) & (S >= 0.08) & (V >= 0.15) & ~ym
+    cand = colour_ok & ((Y - lm) >= c["localDelta"])
+    cand = morph(morph(cand, True), False)          # opening removes awns / thin leaf edges
+    blobs, lab = components(cand, c["minArea"])
+    heads, elong = [], []
+    hue_sums = np.bincount(lab.ravel(), weights=H.ravel()) if blobs else None
+    hue_s, hue_c = 0.0, 0
+    for b in blobs:
+        if b["area"] > c["maxAreaFrac"] * n:
+            continue
+        if (b["elongation"] < c["minElongation"] or b["elongation"] > c["maxElongation"]
+                or b["width"] < c["minWidth"] or b["length"] < c["minLength"]):
+            continue
+        if b["area"] / (b["length"] * b["width"]) < c["minRectFill"]:
+            continue
+        elong.append(b)
+        per, std, lag = axis_periodicity(ctx, b, cand)
+        b["periodicity"], b["relLag"] = per, lag / b["width"]
+        if (per >= c["minPeriodicity"] and std >= c["minProfileStd"]
+                and c["lagPerWidth"][0] <= b["relLag"] <= c["lagPerWidth"][1]):
+            heads.append(b)
+            hue_s += hue_sums[b["id"]]; hue_c += b["area"]
+    key = soft(len(heads), c["minHeads"])
+    hue_mean = hue_s / hue_c if hue_c else 0.0
+    colour = 1 if hue_c and 25 <= hue_mean <= 120 else 0
+    score = 0.6 * key + 0.25 * soft(len(elong), 3) + 0.15 * colour
+    if len(heads) < 1:
+        score = min(score, 0.45)
+    if len(heads) == 1 and heads[0]["length"] < c["singleHeadMinLength"]:
+        score = min(score, 0.5)
+    return {
+        "score": score, "key": key,
+        "reason": (f"Elongated grain head{'s' if len(heads) > 1 else ''} visible ({len(heads)})" if heads
+                   else "Elongated shapes, but no repeated grain structure" if elong else ""),
+        "evidence": {"heads": len(heads), "elongated": len(elong), "headHue": js_fixed(hue_mean, 1)},
+        "boxes": [{"cx": b["cx"], "cy": b["cy"], "angle": b["angle"], "length": b["length"], "width": b["width"],
+                   "periodicity": js_fixed(b["periodicity"], 3), "lagPerWidth": js_fixed(b["relLag"], 2)} for b in heads],
+    }
+
+
+# --------------------------------------------------------------------------
+# Field-view and growth-stage measurements
+# --------------------------------------------------------------------------
+def measure(ctx, cfg, shared):
+    H, S, V, EXG, mag, GX, GY, Y = (ctx[k] for k in ("H", "S", "V", "exg", "mag", "GX", "GY", "Y"))
+    w, h, n = ctx["w"], ctx["h"], ctx["n"]
+    mc, f = cfg["mustard"], cfg["field"]
+    petal = _petal_mask(ctx, mc)
+    gold = ~petal & (H >= f["goldHue"][0]) & (H <= f["goldHue"][1]) & (S >= f["goldSat"][0]) & (S <= f["goldSat"][1]) & (V >= f["goldValMin"])
+    brown = ~petal & ~gold & (H >= f["brownHue"][0]) & (H <= f["brownHue"][1]) & (S >= 0.12) & (V >= 0.08) & (V < f["brownValMax"])
+    green = (EXG > 0.05) & (V > 0.08) & (H >= 65) & (H <= 170)   # ExG alone also fires on straw-yellow
+    plant = petal | gold | brown | green
+    pc, gc, pl = int(petal.sum()), int(green.sum()), int(plant.sum())
+    psat = float(S[petal].sum())
+    ptex = int((petal & (mag > f["textureGrad"])).sum())
+    # broad leaves survive two 3x3 erosions; grass-like wheat blades do not
+    gk = int(morph(morph(green, True), True).sum())
+    # structure-tensor coherence over plant pixels, energy-weighted
+    r = f["tensorRadius"]
+    Jxx, Jyy, Jxy = box_mean(f32(GX * GX), r), box_mean(f32(GY * GY), r), box_mean(f32(GX * GY), r)
+    e = Jxx + Jyy
+    sel = plant & (e > 1e-6)
+    cs = float(np.sqrt((Jxx[sel] - Jyy[sel]) ** 2 + 4 * Jxy[sel] * Jxy[sel]).sum())
+    es, vx, mg = float(e[sel].sum()), float(Jxx[sel].sum()), float(mag[sel].sum())
+    # density of small bright elongated blobs (grain heads seen from a distance)
+    sh = f["smallHead"]
+    lr = max(3, js_round(cfg["wheat"]["localRadiusFrac"] * max(w, h)))
+    lm = box_mean(Y, lr)
+    ym = shared.get("mustardMask")
+    cand = plant & ((Y - lm) >= sh["localDelta"])
+    if ym is not None:
+        cand &= ~ym
+    heads = 0
+    for b in components(cand, sh["minArea"])[0]:
+        if (sh["minLength"] <= b["length"] <= sh["maxLength"] and b["elongation"] >= sh["minElongation"]
+                and b["width"] >= sh["minWidth"]):
+            heads += 1
+    r4 = lambda x: js_fixed(x, 4)
+    return {
+        "petalCover": r4(pc / n), "petalSat": r4(psat / pc if pc else 0), "petalTexture": r4(ptex / pc if pc else 0),
+        "goldenCover": r4(int(gold.sum()) / n), "brownCover": r4(int(brown.sum()) / n), "greenCover": r4(gc / n),
+        "plantCover": r4(pl / n), "broadLeaf": r4(gk / gc if gc else 0), "coherence": r4(cs / es if es else 0),
+        "verticalIndex": r4(vx / es if es else 0), "headDensity": js_fixed(heads / (n / 10000), 2),
+        "meanGradient": r4(mg / pl if pl else 0),
+    }
+
+
+# --------------------------------------------------------------------------
+# Crop registry: each crop has growth-stage rules; a crop's score is its best ENABLED stage.
+# To add a crop (rice, saffron ...) add an entry with the same shape.
+# --------------------------------------------------------------------------
+def _pct(x):
+    return js_fixed_str(100 * x, 0) + "%"
+
+
+def _mustard_flower_field(ctx, cfg, sh, m):
+    c = cfg["field"]["mustardFlowerField"]
+    if m["petalCover"] < c["minPetalCover"]:
+        return {"score": 0.4 * soft(m["petalCover"], c["minPetalCover"]), "reason": ""}
+    ok = m["petalTexture"] >= c["minPetalTexture"] and m["petalSat"] >= c["minPetalSat"]
+    return {"score": 0.62 + 0.3 * soft(m["petalCover"] - c["minPetalCover"], 0.2) if ok else 0.45,
+            "reason": f"Yellow flower carpet over {_pct(m['petalCover'])} of the view" if ok
+            else "Large yellow area, but too flat / pale for flowers"}
+
+
+def _mustard_vegetative(ctx, cfg, sh, m):
+    c = cfg["field"]["mustardVegetative"]
+    ok = m["greenCover"] >= c["minGreenCover"] and m["broadLeaf"] >= c["minBroadLeaf"] and m["coherence"] <= c["maxCoherence"]
+    return {"score": 0.62 if ok else 0.0, "reason": "Broad, irregular leaves (mustard-like)" if ok else ""}
+
+
+def _mustard_mature(ctx, cfg, sh, m):
+    c = cfg["field"]["mustardMature"]
+    ok = m["brownCover"] >= c["minBrownCover"] and m["coherence"] <= c["maxCoherence"] and m["goldenCover"] <= c["maxGoldenCover"]
+    return {"score": 0.62 if ok else 0.0, "reason": "Dark, tangled pod-bearing branches" if ok else ""}
+
+
+def _wheat_ripe_field(ctx, cfg, sh, m):
+    c = cfg["field"]["wheatRipeField"]
+    if m["goldenCover"] < c["minGoldenCover"] or m["petalCover"] > c["maxPetalCover"]:
+        return {"score": 0.3 * soft(m["goldenCover"], c["minGoldenCover"]), "reason": ""}
+    good = m["headDensity"] >= c["minHeadDensity"] and m["coherence"] >= c["minCoherence"]
+    return {"score": 0.62 + 0.2 * soft(m["headDensity"] - c["minHeadDensity"], 15) if good else 0.45,
+            "reason": f"Golden field with dense grain-head texture ({_pct(m['goldenCover'])} golden; barley looks alike)" if good
+            else "Golden field, but grain-head texture not clear – move closer"}
+
+
+def _wheat_vegetative(ctx, cfg, sh, m):
+    c = cfg["field"]["wheatVegetative"]
+    ok = m["greenCover"] >= c["minGreenCover"] and m["broadLeaf"] <= c["maxBroadLeaf"] and m["coherence"] >= c["minCoherence"]
+    return {"score": 0.62 if ok else 0.0, "reason": "Narrow, parallel grass-like blades (wheat-like)" if ok else ""}
+
+
+CROPS = {
+    "mustard": {"label": "Likely mustard", "stages": [
+        {"id": "flowers_closeup", "name": "flowering – flower clusters", "evaluate": lambda ctx, cfg, sh, m: mustard_closeup(ctx, cfg["mustard"], sh)},
+        {"id": "flowers_field", "name": "flowering – yellow flower carpet", "evaluate": _mustard_flower_field},
+        {"id": "vegetative", "name": "leafy, no flowers", "cfgKey": "mustardVegetative", "evaluate": _mustard_vegetative},
+        {"id": "mature", "name": "mature pods", "cfgKey": "mustardMature", "evaluate": _mustard_mature},
+    ]},
+    "wheat": {"label": "Likely wheat", "stages": [
+        {"id": "heads_closeup", "name": "grain heads (shape + spikelets)", "evaluate": lambda ctx, cfg, sh, m: wheat_closeup(ctx, cfg["wheat"], sh)},
+        {"id": "ripe_field", "name": "ripe – golden head texture", "evaluate": _wheat_ripe_field},
+        {"id": "vegetative", "name": "green, before heading", "cfgKey": "wheatVegetative", "evaluate": _wheat_vegetative},
+    ]},
+}
+
+
+def stage_name(crop, sid):
+    for st in CROPS.get(crop, {}).get("stages", []):
+        if st["id"] == sid:
+            return st["name"]
+    return None
+
+
+def evaluate_crop(name, ctx, cfg, shared, m):
+    best, stages = None, {}
+    for st in CROPS[name]["stages"]:
+        key = st.get("cfgKey")
+        enabled = not key or bool(cfg["field"].get(key, {}).get("enabled"))
+        r = st["evaluate"](ctx, cfg, shared, m)
+        stages[st["id"]] = js_fixed(r["score"], 3) if enabled else "off (" + js_fixed_str(r["score"], 2) + ")"
+        if enabled and (best is None or r["score"] > best["score"]):
+            best = dict(r, stage=st["id"], stageName=st["name"])
+    best["stages"] = stages
+    best.setdefault("evidence", {})
+    best.setdefault("boxes", [])
+    return best
+
+
+# --------------------------------------------------------------------------
+# One frame -> one vote
+# --------------------------------------------------------------------------
+def analyze_frame(img, user_cfg=None):
+    """img: H x W x 3 (or x 4) uint8 RGB array of the crop (resampled to analysisSize already)."""
+    cfg = merge_config(DEFAULT_CONFIG, user_cfg)
+    t0 = time.perf_counter()
+    ctx = compute_context(img)
+    q, s = cfg["quality"], ctx["stats"]
+    out = {"rulesVersion": RULES_VERSION, "size": [ctx["w"], ctx["h"]], "quality": s, "usable": True, "vote": "none",
+           "stage": None, "scores": {}, "crops": {}, "measurements": None, "reason": ""}
+
+    def fail(msg):
+        out["usable"] = False
+        out["reason"] = msg
+    if s["meanLuma"] < q["minMeanLuma"]:
+        fail("Too dark – move to better light")
+    elif s["meanLuma"] > q["maxMeanLuma"] or s["clipFrac"] > q["maxClipFrac"]:
+        fail("Too bright / glare – shade the lens or change angle")
+    elif s["contrast"] < q["minContrast"]:
+        fail("Nothing to measure – point at the crop")
+    elif s["sharpness"] < q["minSharpness"]:
+        fail("Blurred – hold steady and let the camera focus")
+    elif s["plantFrac"] < q["minPlantFrac"]:
+        fail("Little plant material in the box – point at the crop")
+    if out["usable"]:
+        shared = {}
+        mustard_closeup(ctx, cfg["mustard"], shared)      # builds the petal mask later steps exclude
+        m = out["measurements"] = measure(ctx, cfg, shared)
+        for name in CROPS:
+            r = evaluate_crop(name, ctx, cfg, shared, m)
+            out["crops"][name] = r
+            out["scores"][name] = js_fixed(r["score"], 3)
+        names = sorted(out["scores"], key=lambda k: -out["scores"][k])   # stable, like Array.sort
+        top, acc = names[0], cfg["decision"]["accept"]
+        strong = [k for k in names if out["scores"][k] >= acc]
+        if len(strong) > 1:
+            out["reason"] = "Both " + " and ".join(CROPS[k]["label"].replace("Likely ", "") for k in strong) + " cues – mixed or unclear scene"
+        elif len(strong) == 1 and all(out["scores"][k] < cfg["decision"]["rivalMax"] for k in names[1:]):
+            out["vote"], out["stage"], out["reason"] = top, out["crops"][top]["stage"], out["crops"][top]["reason"]
+        elif len(strong) == 1:
+            out["reason"] = "Conflicting cues – " + out["crops"][top]["reason"].lower()
+        else:
+            hints = [out["crops"][k]["reason"] for k in names if out["crops"][k]["reason"]]
+            out["reason"] = "Move closer and point at a flower or grain head" + (" (" + hints[0].lower() + ")" if hints else "")
+    out["ms"] = round((time.perf_counter() - t0) * 1000, 1)
+    return out
+
+
+def display_label(result_or_vote):
+    v = result_or_vote["vote"] if isinstance(result_or_vote, dict) else result_or_vote
+    return CROPS[v]["label"] if v in CROPS else "Uncertain"
+
+
+# --------------------------------------------------------------------------
+# Rolling vote across frames (live camera / video)
+# --------------------------------------------------------------------------
+class Stabilizer:
+    def __init__(self, user_cfg=None):
+        self.cfg = merge_config(DEFAULT_CONFIG, user_cfg)["vote"]
+        self.reset()
+
+    def reset(self):
+        self.hist, self.last_t, self.current = [], None, "uncertain"
+
+    def push(self, frame, t_ms):
+        c = self.cfg
+        if self.last_t is not None and t_ms - self.last_t > c["staleMs"]:
+            self.hist = []                                  # gap -> evidence is stale
+        self.last_t = t_ms
+        self.hist.append({"vote": frame["vote"], "reason": frame["reason"], "stage": frame["stage"]})
+        if len(self.hist) > c["window"]:
+            self.hist.pop(0)
+        counts = {}
+        for h in self.hist:
+            counts[h["vote"]] = counts.get(h["vote"], 0) + 1
+        label = "uncertain"
+        for k, v in counts.items():
+            if k != "none" and v >= c["need"]:
+                label = k
+        lv = frame["vote"]                                  # a fresh vote for a DIFFERENT crop drops the label
+        if label != "uncertain" and lv != "none" and lv != label:
+            label = "uncertain"
+        self.current = label
+        latest, stage = self.hist[-1], None
+        if label != "uncertain":
+            hit = next(h for h in reversed(self.hist) if h["vote"] == label)
+            reason, stage = hit["reason"], stage_name(label, hit["stage"])
+        elif latest["vote"] != "none":
+            reason = "Checking… " + latest["reason"].lower() + f" ({counts[latest['vote']]}/{c['need']} frames)"
+        else:
+            reason = latest["reason"]
+        return {"label": label, "display": "Uncertain" if label == "uncertain" else CROPS[label]["label"],
+                "stage": stage, "reason": reason, "votes": [h["vote"] for h in self.hist]}
+
+    def expire(self, t_ms):
+        """Call when no frame was analysed (camera stopped)."""
+        if self.last_t is not None and t_ms - self.last_t > self.cfg["staleMs"]:
+            self.reset()
+            return True
+        return False
+
+
+def compare_with_declaration(declared_crop, stable_label):
+    """Insurance helper. A mismatch is a reason to review the evidence, not proof of fraud."""
+    d = str(declared_crop or "").strip().lower()
+    if not stable_label or stable_label == "uncertain":
+        return {"status": "inconclusive", "action": "independent_review"}
+    if d not in CROPS:
+        return {"status": "not_supported", "action": "independent_review", "note": f"No visual rule for declared crop '{d}'"}
+    return {"status": "consistent", "action": "none"} if d == stable_label else {"status": "possible_mismatch", "action": "independent_review"}
+
+
+# --------------------------------------------------------------------------
+# Photos: same preparation as the mentor dashboard (shrink to <=512 px, cut at
+# the dashboard's horizon, resample the field region to 224 px)
+# --------------------------------------------------------------------------
+def detect_horizon(rgb):
+    """Port of the dashboard's prepare() sky mask + detectHorizon(). Returns the first field row."""
+    a = np.asarray(rgb)
+    h, w = a.shape[:2]
+    r, g, b = (f32(a[:, :, i].astype(np.float64) / 255) for i in range(3))
+    mx = np.maximum(np.maximum(r, g), b)
+    mn = np.minimum(np.minimum(r, g), b)
+    S = f32(np.where(mx > 0, (mx - mn) / np.where(mx > 0, mx, 1), 0))
+    lim = int(0.55 * h)
+    rows = np.arange(h)[:, None] < lim
+    sky = rows & ((((b > r + .03) & (b >= g - .02) & (mx > .45) & (S < .6))) | ((mx > .85) & (S < .12)))
+    ys = 0
+    while ys < h * 0.6 and sky[ys].sum() / w > 0.5:
+        ys += 1
+    rv = f32(mx.sum(axis=1) / w)
+    sm = np.empty(h)
+    for y in range(h):
+        lo, hi = max(0, y - 4), min(h, y + 5)
+        sm[y] = rv[lo:hi].sum() / (hi - lo)
+    sm = f32(sm)
+    hy, best = ys, 0.0
+    if ys > h * 0.03:
+        for y in range(ys + 4, int(math.floor(h * 0.65))):
+            d = abs(sm[min(h - 1, y + 4)] - sm[y - 4])
+            if d > best:
+                best, hy = d, y
+        hy = hy + 3 if best > 0.04 else ys
+    return hy
+
+
+RESAMPLE = "bilinear"   # Pillow filter used for shrinking: bilinear | bicubic | box | lanczos
+
+
+def _resize(im, size):
+    from PIL import Image
+    filt = {"bilinear": Image.BILINEAR, "bicubic": Image.BICUBIC, "box": Image.BOX, "lanczos": Image.LANCZOS}[RESAMPLE]
+    return im.resize(size, filt)
+
+
+def to_srgb(im):
+    """Convert a photo with an embedded colour profile (Adobe RGB, Display P3 ...) to sRGB, as browsers do.
+    Without this, the same photo looks duller here than in the browser and the colour thresholds shift."""
+    icc = im.info.get("icc_profile")
+    if icc:
+        try:
+            import io
+            from PIL import ImageCms
+            src = ImageCms.ImageCmsProfile(io.BytesIO(icc))
+            return ImageCms.profileToProfile(im.convert("RGB") if im.mode not in ("RGB",) else im, src,
+                                             ImageCms.createProfile("sRGB"), outputMode="RGB")
+        except Exception:
+            pass     # no colour-management support or a broken profile: fall back to the raw values
+    return im.convert("RGB")
+
+
+def load_rgb(path_or_image, max_side=512):
+    """Open a photo (EXIF rotation applied) and shrink it to <= max_side px, like the dashboard."""
+    from PIL import Image, ImageOps
+    im = path_or_image if hasattr(path_or_image, "size") else Image.open(path_or_image)
+    im = ImageOps.exif_transpose(im)
+    im = to_srgb(im)
+    W, H = im.size
+    sc = min(1.0, max_side / max(W, H))
+    if sc < 1:
+        im = _resize(im, (js_round(W * sc), js_round(H * sc)))
+    return im
+
+
+def guide_box(w, h, frac=0.6):
+    s = js_round(frac * min(w, h))
+    return (w - s) >> 1, (h - s) >> 1, s, s
+
+
+def prepare_region(im, region="field", size=None):
+    """PIL image (<=512 px) -> analysis array. region: field (below horizon) | whole | box (centre 60 %)."""
+    size = size or DEFAULT_CONFIG["analysisSize"]
+    w, h = im.size
+    if region == "field":
+        hy = max(0, min(h - 16, js_round(detect_horizon(np.asarray(im)))))
+        x, y, gw, gh = 0, hy, w, h - hy
+    elif region == "box":
+        x, y, gw, gh = guide_box(w, h)
+    else:
+        x, y, gw, gh = 0, 0, w, h
+    sc = size / max(gw, gh)
+    crop = im.crop((x, y, x + gw, y + gh))
+    return np.asarray(_resize(crop, (js_round(gw * sc), js_round(gh * sc)))), (x, y, gw, gh)
+
+
+def analyze_photo(path_or_image, region="field", user_cfg=None):
+    """Photo file (or PIL image) -> result dict, prepared exactly like the dashboard card."""
+    im = load_rgb(path_or_image)
+    arr, rect = prepare_region(im, region, merge_config(DEFAULT_CONFIG, user_cfg)["analysisSize"])
+    r = analyze_frame(arr, user_cfg)
+    r["region"] = {"mode": region, "x": rect[0], "y": rect[1], "w": rect[2], "h": rect[3], "image": list(im.size)}
+    return r
+
+
+def summary(r):
+    """One readable block of text for a result."""
+    lines = [f"{display_label(r)}" + (f" · {stage_name(r['vote'], r['stage'])}" if r["vote"] != "none" else ""),
+             f"  reason : {r['reason']}"]
+    if r["usable"]:
+        for k, c in r["crops"].items():
+            st = " · ".join(f"{s} {v}" for s, v in c["stages"].items())
+            lines.append(f"  {k:8s}: {r['scores'][k]:.3f}  ({st})")
+        lines.append("  measured: " + " · ".join(f"{k} {v}" for k, v in r["measurements"].items()))
+    q = r["quality"]
+    lines.append("  quality : " + " ".join(f"{k} {v:.3f}" for k, v in q.items()) + f"  ({r['ms']} ms)")
+    return "\n".join(lines)
+
+
+if __name__ == "__main__":
+    import sys
+    if len(sys.argv) < 2:
+        print("usage: python crop_rules.py photo.jpg [field|whole|box]   (or run check_photos.py)")
+    else:
+        print(summary(analyze_photo(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else "field")))
