@@ -1,9 +1,24 @@
-# Test report – wheat vs mustard detector, rules v0.4.0-provisional
+# Test report – wheat vs mustard detector, rules v0.5.0-provisional
+
+v0.5 fixes finding 1 below (flickering live labels); the v0.5 re-test is in the next section. The rest of this report is the v0.4 run.
 
 Run on a Mac (Python 3.14, numpy 2.5, Pillow 13, OpenCV 5.1; Node 24; Chrome-engine browser pane), 6 Dec 2026.
 All photos are freely licensed Wikimedia Commons photos. **No real field footage or phone has been tested yet.**
 
-## Summary
+## v0.5 re-test (after the flicker fix)
+
+| Area | Result |
+|---|---|
+| Synthetic tests | **36 / 36 pass** (new: a shown label survives undecided frames, then clears) |
+| Python = JS, same pixels | identical on 76 synthetic frames and 217 photos |
+| Browser video, mustard part | **13 labelled frames, steady to the end** (v0.4: 4, flickering) |
+| Browser video, wheat part | 4 labelled frames (v0.4: 1) |
+| Photos, all 217 (Python): correct / Uncertain / wrong | 112 / 84 / 21 (v0.4: 105 / 92 / 20) |
+| Photos, held-out 73 (Python) | 37 / 31 / 5 (v0.4: 35 / 34 / 4) |
+| Photos, all 217 (browser) | 122 / 73 / 22 (v0.4: 110 / 87 / 20) |
+| Console errors | none |
+
+## Summary (v0.4 run)
 
 | Area | Result |
 |---|---|
@@ -29,11 +44,11 @@ All photos are freely licensed Wikimedia Commons photos. **No real field footage
 | Wheat green leaves | 12 | 2 | 9 | 1 |
 | Look-alikes (barley, rye, oats, triticale, sunflower, stubble, paddy, wild charlock) | 51 | 38 | – | 13 |
 
-Per-photo results: `test-images_results_python_v0.4.csv`, `test-images-batch2_results_python_v0.4.csv`.
+Per-photo results: `test-images-batch2_results_python_v0.4.csv` (v0.4); `test-images_results_python_v0.5.csv` and `test-images-batch2_results_python_v0.5.csv` (v0.5).
 
 ## Findings (most important first)
 
-1. **Live labels flicker on video.** In the browser clip test, about every other mustard frame scored wheat exactly 0.50: a single long leaf or stem counted as one "grain head". A crop only wins if the other one stays below 0.40, so these frames vote nothing and "Likely mustard" kept dropping out.
+1. **[Fixed in v0.5] Live labels flicker on video.** In the browser clip test, about every other mustard frame scored wheat exactly 0.50: a single long leaf or stem counted as one "grain head". A crop only wins if the other one stays below 0.40, so these frames vote nothing and "Likely mustard" kept dropping out.
    The wheat close-up also flickered, between 1 and 3 detected ears per frame, as the camera panned.
    Likely fix (not applied): a lone short head should not block the other crop; for example, cap a single-head wheat score below 0.40, or require 2 heads before wheat can block.
 2. **Sunflowers → "mustard"** (3 of 5; 1 more → wheat). Colour and cluster rules cannot separate them. A brown-disc check or the season (mustard is rabi, sunflower mostly kharif/zaid) would.

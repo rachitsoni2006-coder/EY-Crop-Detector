@@ -60,7 +60,8 @@ const U = "uncertain";
 runSeq("mustard settles, then camera moves away", [M, M, M, M, M, E, E, E], [U, U, U, "mustard", "mustard", "mustard", U, U]);
 runSeq("one blurred frame does not drop wheat", [W, W, W, W, B, W, W], [U, U, U, "wheat", "wheat", "wheat", "wheat"]);
 runSeq("transition mustard → wheat passes through uncertain", [M, M, M, M, W, W, W, W], [U, U, U, "mustard", U, U, U, "wheat"]);
-runSeq("young green plants never labelled", [Y, Y, Y, Y, Y, Y], [U, U, U, U, U, U]);
+runSeq("shown label survives undecided frames (hold 3 of 5), then clears", [W, W, W, W, Y, Y, W, Y, Y], [U, U, U, "wheat", "wheat", "wheat", "wheat", U, U]);
+runSeq("young green plants never labelled",[Y, Y, Y, Y, Y, Y], [U, U, U, U, U, U]);
 runSeq("alternating cues stay uncertain", [M, W, M, W, M, W, M], [U, U, U, U, U, U, U]);
 // stale evidence: a 2 s gap clears the history
 {

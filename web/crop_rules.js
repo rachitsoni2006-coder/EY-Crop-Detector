@@ -18,7 +18,7 @@
 })(typeof self !== "undefined" ? self : this, function () {
   "use strict";
 
-  const RULES_VERSION = "0.4.0-provisional";
+  const RULES_VERSION = "0.5.0-provisional";
 
   /* ------------------------------------------------------------------ */
   /* Configuration (all tunable)                                         */
@@ -67,7 +67,9 @@
       lagPerWidth: [0.3, 1.2],    // spikelet spacing must scale with head width (period / width)
       minProfileStd: 0.012,
       minHeads: 2,                // heads with repeated structure that earn full KEY support
-      singleHeadMinLength: 40     // px (PCA length, ~18 % of the box); a LONE head must be this long to count
+      singleHeadMinLength: 40,    // px (PCA length, ~18 % of the box); a LONE head must be this long to count
+      singleHeadMaxScore: 0.35    // v0.5: a lone short head scores at most this – below decision.rivalMax, so one
+                                  // stray leaf / stem read as a "head" can no longer block a clear mustard vote (was 0.5)
     },
     field: {                      // FIELD-VIEW and growth-stage cues (whole field region, not one plant)
       textureGrad: 0.15,          // gradient magnitude counted as "textured"
@@ -89,6 +91,8 @@
     vote: {
       window: 5,                  // last N analysed frames
       need: 4,                    // N-of-window votes required to show a crop label
+      keep: 3,                    // v0.5: a label ALREADY shown stays while it has this many votes and the latest frame
+                                  // is usable (hand shake / one undecided frame); a blurred or empty frame still clears it
       staleMs: 1500               // no analysed frame for this long → clear label
     }
   };
@@ -324,7 +328,7 @@
     const hueMean = hueC ? hueS / hueC : 0, colour = hueC && hueMean >= 25 && hueMean <= 120 ? 1 : 0;
     let score = 0.6 * key + 0.25 * soft(elong.length, 3) + 0.15 * colour;
     if (heads.length < 1) score = Math.min(score, 0.45);    // shape without repeated structure is not enough
-    if (heads.length === 1 && heads[0].length < c.singleHeadMinLength) score = Math.min(score, 0.5);   // one small candidate is too weak
+    if (heads.length === 1 && heads[0].length < c.singleHeadMinLength) score = Math.min(score, c.singleHeadMaxScore);   // one small candidate is too weak
     return {
       score, key,
       reason: heads.length ? `Elongated grain head${heads.length > 1 ? "s" : ""} visible (${heads.length})`
@@ -490,11 +494,12 @@
       const c = this.cfg;
       if (this.lastT != null && tMs - this.lastT > c.staleMs) this.hist = [];   // gap → evidence is stale
       this.lastT = tMs;
-      this.hist.push({ vote: frame.vote, reason: frame.reason, stage: frame.stage });
+      this.hist.push({ vote: frame.vote, reason: frame.reason, stage: frame.stage, usable: frame.usable !== false });
       if (this.hist.length > c.window) this.hist.shift();
       const counts = {}; for (const h of this.hist) counts[h.vote] = (counts[h.vote] || 0) + 1;
       let label = "uncertain";
       for (const k of Object.keys(counts)) if (k !== "none" && counts[k] >= c.need) label = k;
+      if (label === "uncertain" && this.current !== "uncertain" && frame.usable !== false && (counts[this.current] || 0) >= (c.keep || c.need)) label = this.current;
       const lv = frame.vote;   // a fresh vote for a DIFFERENT crop drops the old label at once
       if (label !== "uncertain" && lv !== "none" && lv !== label) label = "uncertain";
       this.current = label;

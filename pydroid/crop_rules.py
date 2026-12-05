@@ -17,7 +17,7 @@ from decimal import Decimal, ROUND_HALF_UP
 
 import numpy as np
 
-RULES_VERSION = "0.4.0-provisional"
+RULES_VERSION = "0.5.0-provisional"
 
 # --------------------------------------------------------------------------
 # Configuration (all tunable) - identical to DEFAULT_CONFIG in crop_rules.js
@@ -39,6 +39,7 @@ DEFAULT_CONFIG = {
         "maxAreaFrac": 0.12, "minElongation": 2.5, "maxElongation": 14, "minWidth": 4,
         "minRectFill": 0.45, "minPeriodicity": 0.25, "lagPerWidth": [0.3, 1.2],
         "minProfileStd": 0.012, "minHeads": 2, "singleHeadMinLength": 40,
+        "singleHeadMaxScore": 0.35,   # v0.5: a lone short head can no longer block the other crop (was 0.5)
     },
     "field": {
         "textureGrad": 0.15,
@@ -54,7 +55,7 @@ DEFAULT_CONFIG = {
         "mustardMature": {"enabled": False, "minBrownCover": 0.35, "maxCoherence": 0.25, "maxGoldenCover": 0.35},
     },
     "decision": {"accept": 0.60, "rivalMax": 0.40},
-    "vote": {"window": 5, "need": 4, "staleMs": 1500},
+    "vote": {"window": 5, "need": 4, "keep": 3, "staleMs": 1500},   # keep (v0.5): a shown label survives one missed frame
 }
 
 
@@ -406,7 +407,7 @@ def wheat_closeup(ctx, c, shared):
     if len(heads) < 1:
         score = min(score, 0.45)
     if len(heads) == 1 and heads[0]["length"] < c["singleHeadMinLength"]:
-        score = min(score, 0.5)
+        score = min(score, c["singleHeadMaxScore"])
     return {
         "score": score, "key": key,
         "reason": (f"Elongated grain head{'s' if len(heads) > 1 else ''} visible ({len(heads)})" if heads
@@ -627,6 +628,9 @@ class Stabilizer:
         for k, v in counts.items():
             if k != "none" and v >= c["need"]:
                 label = k
+        usable = frame.get("usable", True) is not False
+        if label == "uncertain" and self.current != "uncertain" and usable and counts.get(self.current, 0) >= c.get("keep", c["need"]):
+            label = self.current
         lv = frame["vote"]                                  # a fresh vote for a DIFFERENT crop drops the label
         if label != "uncertain" and lv != "none" and lv != label:
             label = "uncertain"

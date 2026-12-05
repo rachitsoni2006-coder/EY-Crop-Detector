@@ -44,7 +44,7 @@ Don't edit or filter the photos. Keep the originals; don't send them through Wha
 | 6 | | | | | | |
 
 Things to watch, from the desk tests:
-- Does "Likely mustard" flicker on and off? On test video it did, because single leaves were read as wheat heads.
+- Does "Likely mustard" flicker on and off? On test video it did before v0.5 (single leaves read as wheat heads); it should now be steady.
 - Does wheat stay labelled while the camera moves?
 - Is a sunflower or barley field ever given a crop label?
 
