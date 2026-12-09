@@ -38,7 +38,7 @@ def truth(path):
         if s in ("wheat", "mustard"):
             return {"crop": s, "stage": segs[i + 1] if i + 1 < len(segs) else "(no stage folder)", "accept": [s]}
     if "hard-cases" in segs:
-        acc = ["uncertain"] + [c for c in ("wheat", "mustard") if c in base]
+        acc = ["uncertain"] + [c for c in cr.CROPS if c in base]   # e.g. sunflower_01.jpg also accepts "Likely sunflower"
         import re
         return {"crop": "hard-case", "stage": re.sub(r"[_\- ]?\d+$", "", re.sub(r"\.\w+$", "", base)), "accept": acc}
     for c in ("mustard", "wheat"):
@@ -68,6 +68,7 @@ def check_folder(folder, region="field", csv_path=None):
         row = {"file": rel, "crop": t["crop"], "stage": t["stage"], "result": got,
                "result_stage": cr.stage_name(r["vote"], r["stage"]) or "", "verdict": verdict,
                "mustard": r["scores"].get("mustard", ""), "wheat": r["scores"].get("wheat", ""),
+               "sunflower": r["scores"].get("sunflower", ""), "failed_check": (r["crops"].get("mustard") or {}).get("failedCheck", ""),
                "usable": r["usable"], "reason": r["reason"]}
         for k, v in (r["measurements"] or {}).items():
             row["m_" + k] = v

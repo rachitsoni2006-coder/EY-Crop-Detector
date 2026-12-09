@@ -44,6 +44,7 @@ Don't edit or filter the photos. Keep the originals; don't send them through Wha
 | 6 | | | | | | |
 
 Things to watch, from the desk tests:
+- **Yellow look-alikes (v0.6):** if you pass sunflower, marigold, yellow weeds or any other yellow crop, take 5–10 photos of each and put them in `hard-cases/` with the plant in the file name (e.g. `sunflower_01.jpg`, `marigold_01.jpg`). These test the new mustard identity checks (`MUSTARD_CHECKS.md`); we have almost no real photos of them yet.
 - Does "Likely mustard" flicker on and off? On test video it did before v0.5 (single leaves read as wheat heads); it should now be steady.
 - Does wheat stay labelled while the camera moves?
 - Is a sunflower or barley field ever given a crop label?

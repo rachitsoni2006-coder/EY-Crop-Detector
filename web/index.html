@@ -63,7 +63,7 @@ canvas.ch{width:100%;height:150px;display:block}
    <div id="lv_stage" style="position:relative;line-height:0;border-radius:10px;overflow:hidden;background:#111;min-height:160px">
     <video id="lv_video" playsinline muted style="width:100%;height:auto;display:block"></video>
     <canvas id="lv_ov" style="position:absolute;left:0;top:0;width:100%;height:100%"></canvas>
-    <div id="lv_hint" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;color:#ccc;line-height:1.5;padding:20px;pointer-events:none">Camera preview<br><small>Click <b>Start camera</b> below, or play a clip from “Test on recorded footage”</small></div>
+    <div id="lv_hint" style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;color:#ccc;line-height:1.5;padding:20px;pointer-events:none">Camera preview<br><small>Click <b>Start camera</b> below, or play a clip from “Test on recorded footage”</small></div>
    </div>
    <div class="row">
     <button id="lv_cam" class="pri">Start camera</button><button id="lv_stop">Stop</button>
@@ -87,7 +87,7 @@ canvas.ch{width:100%;height:150px;display:block}
     <div class="tw" id="lv_table"></div>
     <div id="lv_report"></div>
    </details>
-   <p class="note">Point the box at a <b>mustard flower</b> or a <b>wheat grain head</b> (close-up), or at a flowering mustard / ripe wheat field (field view). A crop label appears only when 4 of the last 5 analysed frames agree. Rules v<span id="lv_ver"></span> are provisional, hand-set thresholds tested only on synthetic frames – not a calibrated probability. Early green growth, non-flowering mustard, mixed scenes, glare and motion blur are expected to stay <i>Uncertain</i>. A mismatch with a declaration is a reason to review the evidence, not proof of fraud. Frames are analysed in memory and never stored.</p>
+   <p class="note">Point the box at a <b>mustard flower</b> or a <b>wheat grain head</b> (close-up), or at a flowering mustard / ripe wheat field (field view). A crop label appears only when 4 of the last 5 analysed frames agree. Rules v<span id="lv_ver"></span> are provisional, hand-set thresholds tested on synthetic frames and 217 web photos, not yet on field footage – not a calibrated probability. Yellow alone is never enough for mustard: sunflower-like dark discs, many-ray flowers, orange tones and warm light are refused. Early green growth, non-flowering mustard, mixed scenes, glare and motion blur are expected to stay <i>Uncertain</i>. A mismatch with a declaration is a reason to review the evidence, not proof of fraud. Frames are analysed in memory and never stored.</p>
   </div>
  </div>
 </section>

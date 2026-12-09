@@ -1,13 +1,17 @@
 # Live wheat vs mustard check (deterministic, offline)
 
 Point the camera at the crop, or upload a field photo to the dashboard, and the page shows
-**Likely wheat**, **Likely mustard** or **Uncertain**, plus the growth stage and the reason. It uses fixed image-processing rules only: no training, no
+**Likely wheat**, **Likely mustard**, **Likely sunflower** (a named look-alike, v0.6) or **Uncertain**, plus the growth stage and the reason. It uses fixed image-processing rules only: no training, no
 model files, no cloud, no API keys. Preview frames are read into one in-memory canvas,
 analysed, and overwritten. Nothing is saved or uploaded.
 
-> Status: **demo / provisional rules.** The thresholds are hand-set and have been checked
-> only on synthetic frames. Real wheat and mustard footage is needed before anyone relies
+> Status: **demo / provisional rules.** The thresholds are hand-set and checked on synthetic frames and
+> 217 freely licensed web photos, but not yet on real field footage. Field photos are needed before anyone relies
 > on the output. A rule score is not a calibrated probability.
+>
+> **v0.6:** yellow alone no longer makes mustard. Eight mustard identity checks (dark sunflower disc, flower size,
+> petal count, colour tone, even carpet, fine texture, plant context, warm light) are described with their formulas in
+> [`MUSTARD_CHECKS.md`](MUSTARD_CHECKS.md).
 
 **Python / Pydroid 3 version:** see [`pydroid/README.md`](pydroid/README.md). Same rules, identical results on the same pixels.
 
@@ -17,6 +21,7 @@ analysed, and overwritten. Nothing is saved or uploaded.
 |---|---|
 | `pydroid/` | Python port (`crop_rules.py`, `check_photos.py`, `live_camera.py`) for Pydroid 3 or any Python software |
 | `tests/js_bridge.js` | Runs the JS rules on raw frames for the Python parity test |
+| `MUSTARD_CHECKS.md` | v0.6: the mathematical model of the 8 mustard identity checks, and their results |
 | `web/crop_rules.js` | **All classification logic.** Pure functions with no DOM. Runs in the browser and in Node. |
 | `web/live.js` | Capture UI only: camera, clip playback, clip scan and image batch, all feeding the same `analyzeFrame()` |
 | `web/dashboard_crop.js` | Adds a **Wheat vs mustard** card to the dashboard's photo result. It wraps the dashboard's `render()` and reuses its horizon, so only the field region is analysed. |
@@ -321,7 +326,28 @@ In Python, the photos that changed are 8 mustard photos that were blocked by a s
 
 The wheat label on a moving close-up still drops after a second or two. The per-frame wheat evidence there is genuinely weak (1–2 ears detected), and the hold-on rule doesn't hide that.
 
-Results files: `test-images_results_python_v0.5.csv` and `test-images-batch2_results_python_v0.5.csv`.
+Results files: `test-images-batch2_results_python_v0.5.csv` (batch 1 v0.5 results were replaced by v0.6).
+
+### v0.6 (9 Dec 2026): sunflowers and other yellow look-alikes are no longer mustard
+
+**Problem.** Mustard was recognised mainly by vivid yellow blobs, so 3 of 5 sunflower photos were called mustard.
+
+**Fix.** A frame is now *Likely mustard* only if it passes 8 identity checks; any failed check caps the mustard score
+at 0.35, so it can neither vote nor block another crop. Sunflower was added as a third "crop" (dark seed discs ringed
+by yellow rays), so sunflower fields say **Likely sunflower**. The formulas, thresholds and limits are in
+[`MUSTARD_CHECKS.md`](MUSTARD_CHECKS.md).
+
+| Test (Python) | v0.5 | v0.6 |
+|---|---|---|
+| All 217 photos (correct / Uncertain / wrong) | 112 / 84 / 21 | 114 / 85 / 18 |
+| 73 held-out photos | 37 / 31 / 5 | 38 / 31 / 4 |
+| Sunflower photos called mustard | 3 of 5 | 0 of 5 |
+| Synthetic tests | 36 / 36 | 44 / 44 |
+
+Python and JS are identical on 105 synthetic frames and all 217 photos. One mustard photo at sunset and one with a
+few flowers became Uncertain (warm light and a disc false alarm). There are only 5 real sunflower photos and no
+marigold, niger, safflower or fenugreek photos, so most look-alike checks are proven only on synthetic frames.
+Results files: `test-images_results_python_v0.6.csv`, `test-images-batch2_results_python_v0.6.csv`.
 
 ## Not verified yet
 
