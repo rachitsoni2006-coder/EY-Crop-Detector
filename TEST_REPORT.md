@@ -1,4 +1,4 @@
-# Test report – wheat vs mustard detector, rules v0.6.0-provisional
+# Test report – wheat vs mustard detector, rules v0.6.1-provisional
 
 v0.6 adds the 8 mustard identity checks (`MUSTARD_CHECKS.md`); its re-test is in the next section. v0.5 fixed finding 1
 below (flickering live labels). The rest of this report is the v0.4 run.
@@ -13,6 +13,7 @@ below (flickering live labels). The rest of this report is the v0.4 run.
 | Photos, held-out 73 (Python) | 38 / 31 / 4 (v0.5: 37 / 31 / 5) |
 | Sunflower photos called mustard | 0 of 5 (v0.5: 3); 3 are now "Likely sunflower" |
 | One-file Android build | same vote as `crop_rules.py` on 217 / 217; all menu options work |
+| **v0.6.1** (mustard stem read as a wheat head, found on the phone live test) | synthetic **45 / 45**; Python = JS on 110 synthetic frames and 217 photos; all 217: **120 / 79 / 18**; held-out 73: **40 / 29 / 4**; 6 mustard photos Uncertain → mustard, no new wrong answers |
 | Browser photo run | not repeated for v0.6 (same pixels give identical results; browser decoding differs slightly) |
 
 

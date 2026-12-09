@@ -138,6 +138,11 @@ const scenes = {
     for (let k = 0; k < 2600; k++) f.disc(R() * 112, R() * 112, 1 + (R() < 0.3 ? 1 : 0), [240, 212 + R() * 20, 30 + R() * 25]);
     return f;
   },
+  mustardWithStem(seed = 18) {    // v0.6.1: mustard flowers + ONE long periodic stem (pods repeat like spikelets)
+    const R = rng(seed + 1800), f = scenes.mustard(1);
+    f.head(60, 120, -Math.PI / 2 + 0.1, 85, 12, [150, 195, 95], R);
+    return f;
+  },
   mixed(seed = 9) {
     const R = rng(seed + 900), f = scenes.mustard(seed);
     for (let k = 0; k < 4; k++) f.head(30 + R() * 164, 30 + R() * 164, -Math.PI / 2 + (R() - 0.5) * 0.6, 55, 11, [150, 195, 95], R);

@@ -187,6 +187,17 @@ These columns let field photos re-tune the thresholds.
 - `plant_b068` (a mustard photo with a few flowers) was mustard and is now Uncertain: check 1 found 3 dark spots
   ringed by yellow. This is a false alarm by the disc test.
 
+## The other direction (v0.6.1): a mustard stem is not a wheat ear
+
+A mustard stem carries pods at regular intervals, so its luma profile repeats like a wheat ear's spikelets: the
+autocorrelation peak passes the spikelet test. So the wheat rule also needs an identity condition. With $N_h$ the
+number of grain heads found and $N_{\text{cl}}$ the number of mustard flower clusters in the same view:
+
+$$S'_{\text{wheat,close-up}} = \min(S_{\text{wheat}},\ 0.35) \quad \text{if } N_h = 1 \text{ and } N_{\text{cl}} \ge 8$$
+
+One "head" among many flowers is far more likely a stem than a lone wheat ear. On the 217 photos this turned 6
+mustard photos from Uncertain to correct, with no new errors (all 217: 120 / 79 / 18; held-out: 40 / 29 / 4).
+
 ## Limits – be honest about these
 
 - **Very little real look-alike data.** We have only 5 sunflower photos, and none of marigold, niger, safflower,

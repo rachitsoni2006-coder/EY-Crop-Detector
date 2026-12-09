@@ -18,7 +18,7 @@
 })(typeof self !== "undefined" ? self : this, function () {
   "use strict";
 
-  const RULES_VERSION = "0.6.0-provisional";
+  const RULES_VERSION = "0.6.1-provisional";
 
   /* ------------------------------------------------------------------ */
   /* Configuration (all tunable)                                         */
@@ -68,6 +68,8 @@
       minProfileStd: 0.012,
       minHeads: 2,                // heads with repeated structure that earn full KEY support
       singleHeadMinLength: 40,    // px (PCA length, ~18 % of the box); a LONE head must be this long to count
+      loneHeadMaxFlowers: 8,      // v0.6.1: ONE head among ≥ this many mustard flower clusters is a mustard stem with
+                                  // pods (pods repeat like spikelets) – it scores at most singleHeadMaxScore
       singleHeadMaxScore: 0.35    // v0.5: a lone short head scores at most this – below decision.rivalMax, so one
                                   // stray leaf / stem read as a "head" can no longer block a clear mustard vote (was 0.5)
     },
@@ -290,6 +292,7 @@
     const ym = new Uint8Array(n); let yc = 0, satSum = 0;
     for (let i = 0; i < n; i++) if (H[i] >= c.hueMin && H[i] <= c.hueMax && S[i] >= c.satMin && V[i] >= vThr) { ym[i] = 1; yc++; satSum += S[i]; }
     shared.mustardMask = ym;
+    shared.mustardClusters = 0;
     const blobs = components(ym, w, h, c.minBlobArea), clusters = [];
     const lift = blobs.length ? boxMean(ctx.Y, w, h, Math.max(2, Math.round(c.liftRadiusFrac * Math.max(w, h)))) : null;
     let big = 0;
@@ -307,6 +310,7 @@
     const aggSat = ca ? cs / ca : 0, aggLift = ca ? cl / ca : 0;
     const dull = clusters.length + big >= c.minClusters && !(aggSat >= c.vividSat || aggLift >= c.vividLift);
     const nCl = dull ? 0 : clusters.length + big;   // a textured close-up flower head counts double
+    shared.mustardClusters = nCl;
     const yellowFrac = yc / n, meanSat = yc ? satSum / yc : 0;
     const key = soft(nCl, c.minClusters);
     let score = 0.55 * key + 0.2 * soft(yellowFrac, c.fullYellowFrac) + 0.25 * clamp01((meanSat - c.satMin) / 0.2);
@@ -351,12 +355,14 @@
     let score = 0.6 * key + 0.25 * soft(elong.length, 3) + 0.15 * colour;
     if (heads.length < 1) score = Math.min(score, 0.45);    // shape without repeated structure is not enough
     if (heads.length === 1 && heads[0].length < c.singleHeadMinLength) score = Math.min(score, c.singleHeadMaxScore);   // one small candidate is too weak
+    const stem = heads.length === 1 && (shared.mustardClusters || 0) >= c.loneHeadMaxFlowers;   // v0.6.1
+    if (stem) score = Math.min(score, c.singleHeadMaxScore);
     return {
       score, key,
-      reason: heads.length ? `Elongated grain head${heads.length > 1 ? "s" : ""} visible (${heads.length})`
+      reason: stem ? "One elongated shape among many mustard flowers – likely a mustard stem with pods, not a wheat ear" : heads.length ? `Elongated grain head${heads.length > 1 ? "s" : ""} visible (${heads.length})`
         : elong.length ? "Elongated shapes, but no repeated grain structure" : "",
       evidence: { heads: heads.length, elongated: elong.length, headHue: +hueMean.toFixed(1) },
-      boxes: heads.map(b => ({ cx: b.cx, cy: b.cy, angle: b.angle, length: b.length, width: b.width, periodicity: +b.periodicity.toFixed(3), lagPerWidth: +b.relLag.toFixed(2) }))
+      boxes: (stem ? [] : heads).map(b => ({ cx: b.cx, cy: b.cy, angle: b.angle, length: b.length, width: b.width, periodicity: +b.periodicity.toFixed(3), lagPerWidth: +b.relLag.toFixed(2) }))
     };
   }
   /* ------------------------------------------------------------------ */
