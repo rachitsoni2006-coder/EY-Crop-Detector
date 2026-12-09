@@ -38,9 +38,22 @@ const frameCases = [
   ["empty wall", scenes.emptyWall(7), "none"],
   ["blurred mustard", variants.blurred(scenes.mustard(1)), "none"],
   ["blurred wheat", variants.blurred(scenes.wheatGreen(2)), "none"],
-  ["underexposed mustard", variants.dark(scenes.mustard(1)), "none"]
+  ["underexposed mustard", variants.dark(scenes.mustard(1)), "none"],
+  // v0.6 yellow look-alikes: never mustard
+  ["LOOK-ALIKE: sunflower field", scenes.sunflowerField(13), "sunflower"],
+  ["LOOK-ALIKE: sunflower close-up", scenes.sunflowerCloseup(14), ["none", "sunflower"]],
+  ["LOOK-ALIKE: many-ray daisy flower", scenes.daisyFlower(15), "none"],
+  ["LOOK-ALIKE: orange marigolds", scenes.marigold(16), "none"],
+  ["LOOK-ALIKE: mustard in sunset light", variants.sunset(scenes.mustardFieldView(10)), "none"]
 ];
 for (const [name, f, want] of frameCases) { const r = CR.analyzeFrame(f); check(name, r.vote, want, summary(r)); }
+
+// v0.6 check 5: a dense yellow patch in ONE corner is not an even field carpet (close-up clusters may still count)
+{ const r = CR.analyzeFrame(scenes.patchyYellow(17)); check("check 5: corner patch is no carpet", r.crops.mustard.stages.flowers_field < 0.6, true, JSON.stringify(r.crops.mustard.stages) + " occupancy=" + r.measurements.carpetOccupancy); }
+// v0.6: each look-alike is stopped by the intended check, not by luck
+for (const [name, f, want] of [["daisy → check 3 (petals)", scenes.daisyFlower(15), "3-petals"], ["sunflower field → check 1 (disc)", scenes.sunflowerField(13), "1-disc"]]) {
+  const r = CR.analyzeFrame(f); check(name, r.crops.mustard.failedCheck, want, summary(r));
+}
 
 // unusable frames must say so (not just vote none)
 for (const [name, f] of [["empty wall", scenes.emptyWall(7)], ["blurred mustard", variants.blurred(scenes.mustard(1))], ["underexposed", variants.dark(scenes.mustard(1))]]) {
@@ -80,7 +93,7 @@ cmp("wheat", "wheat", "consistent"); cmp("mustard", "wheat", "possible_mismatch"
 
 if (process.argv.includes("--sweep")) {   // robustness report over unseen random seeds (informational, not pass/fail)
   console.log("-- sweep: 20 unseen seeds per scene (single-frame votes) --");
-  const exp = { mustardFieldView: "mustard", wheatFieldView: "wheat", goldenSurface: "none", mustard: "mustard", wheatGreen: "wheat", wheatRipe: "wheat", ripeFieldFar: "none", youngGreen: "none", distantWheat: "none", yellowObject: "none", mixed: "none", emptyWall: "none" };
+  const exp = { sunflowerField: "sunflower", marigold: "none", patchyYellow: "none", mustardFieldView: "mustard", wheatFieldView: "wheat", goldenSurface: "none", mustard: "mustard", wheatGreen: "wheat", wheatRipe: "wheat", ripeFieldFar: "none", youngGreen: "none", distantWheat: "none", yellowObject: "none", mixed: "none", emptyWall: "none" };
   for (const [k, w] of Object.entries(exp)) { const t = {}; for (let s = 20; s < 40; s++) { const v = CR.analyzeFrame(scenes[k](s)).vote; t[v] = (t[v] || 0) + 1; } console.log(`  ${k.padEnd(14)} want ${w.padEnd(8)} ${JSON.stringify(t)}`); }
 }
 console.log(`\n${pass} passed, ${fail} failed`);

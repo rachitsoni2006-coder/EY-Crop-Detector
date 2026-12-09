@@ -104,7 +104,7 @@
       await seek(t);
       const { img } = grab(video, video.videoWidth, video.videoHeight, false);
       const r = CR.analyzeFrame(img), s = st.push(r, t * 1000);
-      rows.push({ file: file.name, t: t.toFixed(2), frame_vote: r.vote, shown: s.display, mustard: r.scores.mustard ?? "", wheat: r.scores.wheat ?? "", usable: r.usable, reason: s.reason });
+      rows.push({ file: file.name, t: t.toFixed(2), frame_vote: r.vote, shown: s.display, mustard: r.scores.mustard ?? "", wheat: r.scores.wheat ?? "", sunflower: r.scores.sunflower ?? "", usable: r.usable, reason: s.reason });
     }
     scanning = false;
     const n = k => rows.filter(x => x.shown === k).length;
@@ -119,7 +119,7 @@
     const ci = segs.findIndex(s => s === "wheat" || s === "mustard");
     if (ci >= 0) return { crop: segs[ci], stage: segs[ci + 1] || "(no stage folder)", accept: [segs[ci]] };
     if (segs.includes("hard-cases")) {      // the wrong crop is an error; Uncertain is always acceptable
-      const acc = ["uncertain"]; if (/wheat/.test(base)) acc.push("wheat"); if (/mustard/.test(base)) acc.push("mustard");
+      const acc = ["uncertain"]; for (const c of Object.keys(CR.CROPS)) if (base.includes(c)) acc.push(c);
       return { crop: "hard-case", stage: base.replace(/\.\w+$/, "").replace(/[_\- ]?\d+$/, ""), accept: acc };
     }
     if (/^mustard/.test(base)) return { crop: "mustard", stage: "(no stage folder)", accept: ["mustard"] };
@@ -150,7 +150,7 @@
       const r = CR.analyzeFrame(img), got = r.vote === "none" ? "uncertain" : r.vote, t = truth(path);
       const verdict = t.accept.includes(got) ? "ok" : got === "uncertain" ? "missed (uncertain)" : "WRONG CROP";
       const row = { file: path, crop: t.crop, stage: t.stage, result: got, result_stage: r.stage ? CR.stageName(r.vote, r.stage) : "", verdict,
-        mustard: r.scores.mustard ?? "", wheat: r.scores.wheat ?? "", usable: r.usable, reason: r.reason };
+        mustard: r.scores.mustard ?? "", wheat: r.scores.wheat ?? "", sunflower: r.scores.sunflower ?? "", usable: r.usable, reason: r.reason };
       if (r.measurements) for (const [k, v] of Object.entries(r.measurements)) row["m_" + k] = v;
       rows.push(row);
       if (r.measurements && (t.crop === "wheat" || t.crop === "mustard")) meas.push({ crop: t.crop, stage: t.stage, m: r.measurements });

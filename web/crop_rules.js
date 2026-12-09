@@ -18,7 +18,7 @@
 })(typeof self !== "undefined" ? self : this, function () {
   "use strict";
 
-  const RULES_VERSION = "0.5.0-provisional";
+  const RULES_VERSION = "0.6.0-provisional";
 
   /* ------------------------------------------------------------------ */
   /* Configuration (all tunable)                                         */
@@ -84,6 +84,28 @@
       mustardVegetative: { enabled: false, minGreenCover: 0.5, minBroadLeaf: 0.55, maxCoherence: 0.30 },
       mustardMature: { enabled: false, minBrownCover: 0.35, maxCoherence: 0.25, maxGoldenCover: 0.35 }
     },
+    // v0.6 MUSTARD IDENTITY CHECKS (see MUSTARD_CHECKS.md). Yellow alone never makes mustard: a frame is
+    // "Likely mustard" only if NO check below fails; a failed check caps the mustard score at identity.cap.
+    identity: {
+      broadYellow: { hue: [15, 70], satMin: 0.45 },   // any yellow / orange flower colour (brightness floor = petal floor)
+      disc: {                                         // check 1: dark seed disc ringed by yellow rays (sunflower, niger)
+        lumaMax: 0.32, hue: [8, 50], satMin: 0.35,    // dark BROWN centre (shadow gaps are grey / dark green)
+        ringHue: [35, 66], ringSat: 0.65, ringVal: 0.45,
+        minArea: 4, maxAreaFrac: 0.08, maxElongation: 1.8, minFill: 0.5,
+        innerRadius: 1.7, minInnerCover: 0.75,        // ≥ 75 % of a circle at 1.7 × disc radius is yellow …
+        outerRadius: 3.5, maxOuterCover: 0.85,        // … but the flower ENDS: ≤ 85 % at 3.5 × (a dense carpet does not end)
+        maxDiscs: 2                                   // 3 or more ringed discs → not mustard
+      },
+      size: { minAreaFrac: 0.15, maxElongation: 1.5, minFill: 0.6, maxTexture: 0.18 },  // check 2: one big smooth round head
+      rays: { minAreaFrac: 0.05, maxElongation: 1.6, radiusFrac: 0.8, samples: 64, minOrder: 6, maxOrder: 24, minPower: 0.25 }, // check 3
+      tone: { orangeHueMax: 45, maxOrangeShare: 0.60, minYellowFrac: 0.005 },             // check 4 (pale petals: mustard.vividSat)
+      carpet: { grid: 4, cellMin: 0.02, minOccupancy: 0.5 },                              // check 5 (field view)
+      // check 6 = fine texture: mustard.minClusters / field.mustardFlowerField.minPetalTexture (unchanged)
+      context: { radius: 3, minGreenRing: 0.02, texturedPetals: 0.5 },                    // check 7
+      warm: { satMin: 0.30, valMin: 0.25, maxShare: 0.50 },                               // check 8: hue ≤ 40° or ≥ 340°
+      cap: 0.35
+    },
+    sunflower: { minDiscs: 4, fullDiscs: 16 },
     decision: {
       accept: 0.60,               // a crop score at or above this is a vote for that crop…
       rivalMax: 0.40              // …only if every other crop scores below this
@@ -378,8 +400,106 @@
       petalCover: r4(pc / n), petalSat: r4(pc ? psat / pc : 0), petalTexture: r4(pc ? ptex / pc : 0),
       goldenCover: r4(gold / n), brownCover: r4(brown / n), greenCover: r4(gc / n), plantCover: r4(pl / n),
       broadLeaf: r4(gc ? gk / gc : 0), coherence: r4(es ? cs / es : 0), verticalIndex: r4(es ? vx / es : 0),
-      headDensity: +(heads / (n / 10000)).toFixed(2), meanGradient: r4(pl ? mg / pl : 0)
+      headDensity: +(heads / (n / 10000)).toFixed(2), meanGradient: r4(pl ? mg / pl : 0),
+      ...identityMeasure(ctx, cfg, shared)
     };
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* v0.6 Mustard identity measurements (the 8 checks, MUSTARD_CHECKS.md) */
+  /* ------------------------------------------------------------------ */
+  const ANG16 = Array.from({ length: 16 }, (_, k) => [Math.cos(2 * Math.PI * k / 16), Math.sin(2 * Math.PI * k / 16)]);
+  function ringCover(mask, w, h, b, k) {     // share of 16 points on a circle of k × equivalent radius that are in mask
+    const r = Math.sqrt(b.area / Math.PI); let hit = 0, tot = 0;
+    for (const [c, s] of ANG16) {
+      const x = Math.round(b.cx + k * r * c), y = Math.round(b.cy + k * r * s);
+      if (x < 0 || y < 0 || x >= w || y >= h) continue;
+      tot++; hit += mask[y * w + x];
+    }
+    return tot >= 12 ? hit / tot : -1;
+  }
+  /* Angular Fourier spectrum of luma on a circle around a flower centre:
+     P_k = |Σ_j (Y_j − mean) e^(−2πi jk/N)|², order = argmax_k P_k, power = P_order / Σ_k P_k */
+  function angularOrder(ctx, cx, cy, rad, N) {
+    const { Y, w, h } = ctx, v = [];
+    for (let j = 0; j < N; j++) {
+      const a = 2 * Math.PI * j / N, x = Math.round(cx + rad * Math.cos(a)), y = Math.round(cy + rad * Math.sin(a));
+      if (x < 0 || y < 0 || x >= w || y >= h) return { order: 0, power: 0 };
+      v.push(Y[y * w + x]);
+    }
+    let m = 0; for (const x of v) m += x; m /= N;
+    let best = 0, bestK = 0, tot = 0;
+    for (let k = 1; k <= N / 2; k++) {
+      let re = 0, im = 0;
+      for (let j = 0; j < N; j++) { const a = 2 * Math.PI * j * k / N; re += (v[j] - m) * Math.cos(a); im -= (v[j] - m) * Math.sin(a); }
+      const p = re * re + im * im; tot += p; if (p > best) { best = p; bestK = k; }
+    }
+    return { order: tot > 0 ? bestK : 0, power: tot > 0 ? best / tot : 0 };
+  }
+  function identityMeasure(ctx, cfg, shared) {
+    const { H, S, V, Y, exg, mag, w, h, n } = ctx, I = cfg.identity, mc = cfg.mustard;
+    const vThr = Math.max(mc.valMinAbs, mc.valRel * ctx.vP95);
+    const broad = new Uint8Array(n), ring = new Uint8Array(n), dark = new Uint8Array(n);
+    const by = I.broadYellow, d = I.disc;
+    let nb = 0, nOr = 0, nSat = 0, nWarm = 0;
+    for (let i = 0; i < n; i++) {
+      if (H[i] >= by.hue[0] && H[i] <= by.hue[1] && S[i] >= by.satMin && V[i] >= vThr) { broad[i] = 1; nb++; if (H[i] < I.tone.orangeHueMax) nOr++; }
+      if (H[i] >= d.ringHue[0] && H[i] <= d.ringHue[1] && S[i] >= d.ringSat && V[i] >= d.ringVal) ring[i] = 1;
+      if (Y[i] < d.lumaMax && H[i] >= d.hue[0] && H[i] <= d.hue[1] && S[i] >= d.satMin) dark[i] = 1;
+      if (S[i] >= I.warm.satMin && V[i] >= I.warm.valMin) { nSat++; if (H[i] <= 40 || H[i] >= 340) nWarm++; }
+    }
+    // 1 dark discs ringed by yellow rays, and the flower must end
+    const discBoxes = [];
+    for (const b of components(dark, w, h, d.minArea)) {
+      if (b.elongation > d.maxElongation || b.fill < d.minFill || b.area > d.maxAreaFrac * n) continue;
+      if (ringCover(ring, w, h, b, d.innerRadius) < d.minInnerCover) continue;
+      const out = ringCover(ring, w, h, b, d.outerRadius);
+      if (out < 0 || out > d.maxOuterCover) continue;
+      discBoxes.push({ x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1 });
+    }
+    shared.discBoxes = discBoxes;
+    // 2 + 3 the largest yellow unit: one big smooth round head? many radial rays?
+    let big = null; for (const b of components(broad, w, h, 5)) if (!big || b.area > big.area) big = b;
+    let sizeFrac = 0, order = 0, power = 0;
+    if (big) {
+      const sz = I.size;
+      let tex = 0; for (const i of big.pix) if (mag[i] > 0.25) tex++;
+      if (big.area >= sz.minAreaFrac * n && big.elongation <= sz.maxElongation && big.fill >= sz.minFill && tex / big.area < sz.maxTexture) sizeFrac = big.area / n;
+      const ry = I.rays;
+      if (big.area >= ry.minAreaFrac * n && big.elongation <= ry.maxElongation) {
+        const a = angularOrder(ctx, big.cx, big.cy, ry.radiusFrac * Math.sqrt(big.area / Math.PI), ry.samples); order = a.order; power = a.power;
+      }
+    }
+    // 5 carpet evenness: share of grid cells with petal cover ≥ cellMin
+    const pm = shared.mustardMask, G = I.carpet.grid; let occ = 0;
+    for (let gy = 0; gy < G; gy++) for (let gx = 0; gx < G; gx++) {
+      const ya = Math.floor(gy * h / G), yb = Math.floor((gy + 1) * h / G), xa = Math.floor(gx * w / G), xb = Math.floor((gx + 1) * w / G);
+      let c = 0; for (let y = ya; y < yb; y++) for (let x = xa; x < xb; x++) c += pm[y * w + x];
+      if (c >= I.carpet.cellMin * (yb - ya) * (xb - xa)) occ++;
+    }
+    // 7 plant context: green share of a 'radius'-px ring around the yellow
+    let dil = broad; for (let k = 0; k < I.context.radius; k++) dil = morph(dil, w, h, false);
+    let rn = 0, rg = 0;
+    for (let i = 0; i < n; i++) if (dil[i] && !broad[i]) { rn++; if (exg[i] > 0.03 && V[i] > 0.08 && H[i] >= 65 && H[i] <= 170) rg++; }
+    const r4 = x => +x.toFixed(4);
+    return {
+      yellowBroad: r4(nb / n), discs: discBoxes.length, bigHead: r4(sizeFrac), rayOrder: order, rayPower: r4(power),
+      orangeShare: r4(nb ? nOr / nb : 0), carpetOccupancy: r4(occ / (G * G)), greenRing: r4(rn ? rg / rn : 0), warmShare: r4(nSat ? nWarm / nSat : 0)
+    };
+  }
+  /* Returns the FIRST failed identity check, or null when mustard passes all of them. */
+  function mustardGate(m, cfg) {
+    const I = cfg.identity;
+    if (m.discs > I.disc.maxDiscs) return { check: "1-disc", reason: `Yellow flowers with dark centre discs (${m.discs}) – sunflower-like, not mustard` };
+    if (m.bigHead > 0) return { check: "2-size", reason: "One large smooth yellow head – not small mustard flowers" };
+    if (m.rayOrder >= I.rays.minOrder && m.rayOrder <= I.rays.maxOrder && m.rayPower >= I.rays.minPower)
+      return { check: "3-petals", reason: `One large flower with ~${m.rayOrder} rays – daisy / sunflower-like, mustard has 4 petals` };
+    if (m.yellowBroad >= I.tone.minYellowFrac && m.orangeShare >= I.tone.maxOrangeShare)
+      return { check: "4-tone", reason: `Flowers are orange-yellow (${pct(m.orangeShare)} orange) – marigold / safflower-like, mustard is lemon-yellow` };
+    if (m.warmShare >= I.warm.maxShare) return { check: "8-light", reason: "Warm / orange light over the whole view – colours unreliable" };
+    if (m.greenRing < I.context.minGreenRing && m.petalTexture < I.context.texturedPetals)
+      return { check: "7-context", reason: "Yellow with no leaves or stems around it – an object, not flowers" };
+    return null;
   }
 
   /* ------------------------------------------------------------------ */
@@ -391,14 +511,18 @@
   const CROPS = {
     mustard: {
       label: "Likely mustard",
+      gate: mustardGate,       // v0.6: every identity check must pass
       stages: [
         { id: "flowers_closeup", name: "flowering – flower clusters", evaluate: (ctx, cfg, sh) => mustardCloseup(ctx, cfg.mustard, sh) },
         { id: "flowers_field", name: "flowering – yellow flower carpet", evaluate(ctx, cfg, sh, m) {
             const c = cfg.field.mustardFlowerField;
             if (m.petalCover < c.minPetalCover) return { score: 0.4 * soft(m.petalCover, c.minPetalCover), reason: "" };
             const ok = m.petalTexture >= c.minPetalTexture && m.petalSat >= c.minPetalSat;
-            return { score: ok ? 0.62 + 0.3 * soft(m.petalCover - c.minPetalCover, 0.2) : 0.45,
-              reason: ok ? `Yellow flower carpet over ${pct(m.petalCover)} of the view` : "Large yellow area, but too flat / pale for flowers" };
+            const even = m.carpetOccupancy >= cfg.identity.carpet.minOccupancy;   // check 5: an even carpet, not scattered patches
+            return { score: ok && even ? 0.62 + 0.3 * soft(m.petalCover - c.minPetalCover, 0.2) : 0.45,
+              reason: !ok ? "Large yellow area, but too flat / pale for flowers"
+                : !even ? "Yellow patches, but not an even flower carpet (weeds / scattered flowers?)"
+                : `Yellow flower carpet over ${pct(m.petalCover)} of the view` };
           } },
         { id: "vegetative", name: "leafy, no flowers", cfgKey: "mustardVegetative", evaluate(ctx, cfg, sh, m) {
             const c = cfg.field.mustardVegetative;
@@ -430,6 +554,17 @@
             return { score: ok ? 0.62 : 0, reason: ok ? "Narrow, parallel grass-like blades (wheat-like)" : "" };
           } }
       ]
+    },
+    sunflower: {               // v0.6: named look-alike, so a sunflower field says so instead of "mustard"
+      label: "Likely sunflower",
+      stages: [
+        { id: "heads_discs", name: "flower heads – dark centre discs", evaluate(ctx, cfg, sh, m) {
+            const c = cfg.sunflower, d = m.discs;
+            return d >= c.minDiscs
+              ? { score: 0.62 + 0.3 * soft(d - c.minDiscs, c.fullDiscs - c.minDiscs), reason: `Large yellow flowers with dark centre discs (${d})`, boxes: sh.discBoxes }
+              : { score: 0.35 * soft(d, c.minDiscs), reason: "" };
+          } }
+      ]
     }
   };
 
@@ -444,6 +579,10 @@
       if (enabled && (!best || r.score > best.score)) best = Object.assign({ stage: st.id, stageName: st.name }, r);
     }
     best.stages = stages; best.evidence = best.evidence || {}; best.boxes = best.boxes || [];
+    if (crop.gate && best.score > cfg.identity.cap) {       // identity check failed → cap (cannot vote, cannot block a rival)
+      const g = crop.gate(m, cfg);
+      if (g) { best.score = cfg.identity.cap; best.reason = g.reason; best.failedCheck = g.check; best.boxes = []; }
+    }
     return best;
   }
 

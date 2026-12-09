@@ -1,6 +1,20 @@
-# Test report – wheat vs mustard detector, rules v0.5.0-provisional
+# Test report – wheat vs mustard detector, rules v0.6.0-provisional
 
-v0.5 fixes finding 1 below (flickering live labels); the v0.5 re-test is in the next section. The rest of this report is the v0.4 run.
+v0.6 adds the 8 mustard identity checks (`MUSTARD_CHECKS.md`); its re-test is in the next section. v0.5 fixed finding 1
+below (flickering live labels). The rest of this report is the v0.4 run.
+
+## v0.6 re-test (mustard identity checks, 9 Dec 2026, Python 3.14 / numpy 2.5 / Node)
+
+| Area | Result |
+|---|---|
+| Synthetic tests | **44 / 44 pass** (new: sunflower field → sunflower; sunflower close-up, daisy, marigolds, sunset mustard → not mustard; corner patch is no carpet; daisy stopped by check 3, sunflower by check 1) |
+| Python = JS, same pixels | identical on 105 synthetic frames and 217 photos |
+| Photos, all 217 (Python): correct / Uncertain / wrong | 114 / 85 / 18 (v0.5: 112 / 84 / 21) |
+| Photos, held-out 73 (Python) | 38 / 31 / 4 (v0.5: 37 / 31 / 5) |
+| Sunflower photos called mustard | 0 of 5 (v0.5: 3); 3 are now "Likely sunflower" |
+| One-file Android build | same vote as `crop_rules.py` on 217 / 217; all menu options work |
+| Browser photo run | not repeated for v0.6 (same pixels give identical results; browser decoding differs slightly) |
+
 
 Run on a Mac (Python 3.14, numpy 2.5, Pillow 13, OpenCV 5.1; Node 24; Chrome-engine browser pane), 6 Dec 2026.
 All photos are freely licensed Wikimedia Commons photos. **No real field footage or phone has been tested yet.**

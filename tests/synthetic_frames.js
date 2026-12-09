@@ -103,6 +103,41 @@ const scenes = {
     const R = rng(seed + 1200);
     return new Frame().fill(() => { const n = (R() - 0.5) * 40; return [190 + n, 160 + n, 95 + n * 0.6]; });
   },
+  // ---- v0.6 yellow look-alikes (must NOT be called mustard) ----
+  sunflowerField(seed = 13) {     // big heads: yellow rays around a dark brown seed disc
+    const R = rng(seed + 1300), f = foliage(seed, [45, 85, 35], [70, 125, 50]);
+    for (let k = 0; k < 14; k++) {
+      const cx = 14 + R() * 196, cy = 14 + R() * 196, r = 9 + R() * 4;
+      f.disc(cx, cy, Math.round(r), [245, 196 + R() * 15, 20]);
+      f.disc(cx, cy, Math.round(r * 0.45), [85, 50, 20]);
+    }
+    return f;
+  },
+  sunflowerCloseup(seed = 14) {   // one head fills the view
+    const f = foliage(seed, [45, 85, 35], [70, 125, 50]);
+    for (let k = 0; k < 24; k++) { const a = 2 * Math.PI * k / 24; f.line(112, 112, 112 + 95 * Math.cos(a), 112 + 95 * Math.sin(a), 9, [245, 200, 25]); }
+    f.disc(112, 112, 42, [80, 48, 18]);
+    return f;
+  },
+  daisyFlower(seed = 15) {        // many narrow rays, yellow centre (sow thistle / dandelion-like)
+    const f = foliage(seed);
+    for (let k = 0; k < 16; k++) { const a = 2 * Math.PI * k / 16; f.line(112, 112, 112 + 90 * Math.cos(a), 112 + 90 * Math.sin(a), 8, [248, 222, 40]); }
+    f.disc(112, 112, 22, [235, 205, 35]);
+    return f;
+  },
+  marigold(seed = 16) {           // orange-yellow pompoms
+    const R = rng(seed + 1600), f = foliage(seed);
+    for (let k = 0; k < 10; k++) {
+      const cx = 20 + R() * 184, cy = 20 + R() * 184;
+      for (let p = 0; p < 40; p++) f.disc(cx + (R() - 0.5) * 18, cy + (R() - 0.5) * 18, 2, [245, 135 + R() * 30, 15]);
+    }
+    return f;
+  },
+  patchyYellow(seed = 17) {       // field view: yellow only in one corner (weed patch), rest green
+    const R = rng(seed + 1700), f = foliage(seed);
+    for (let k = 0; k < 2600; k++) f.disc(R() * 112, R() * 112, 1 + (R() < 0.3 ? 1 : 0), [240, 212 + R() * 20, 30 + R() * 25]);
+    return f;
+  },
   mixed(seed = 9) {
     const R = rng(seed + 900), f = scenes.mustard(seed);
     for (let k = 0; k < 4; k++) f.head(30 + R() * 164, 30 + R() * 164, -Math.PI / 2 + (R() - 0.5) * 0.6, 55, 11, [150, 195, 95], R);
@@ -114,7 +149,8 @@ const variants = {
   blurred: f => f.blur(4),
   shade: f => f.map((r, g, b) => [r * 0.5, g * 0.5, b * 0.5]),
   sun: f => f.map((r, g, b) => [r * 1.25 + 10, g * 1.25 + 10, b * 1.25 + 10]),
-  dark: f => f.map((r, g, b) => [r * 0.08, g * 0.08, b * 0.08])
+  dark: f => f.map((r, g, b) => [r * 0.08, g * 0.08, b * 0.08]),
+  sunset: f => f.map((r, g, b) => [Math.min(255, r * 1.05), g * 0.72, b * 0.45])     // warm evening light
 };
 
 module.exports = { Frame, scenes, variants };

@@ -17,7 +17,7 @@ from decimal import Decimal, ROUND_HALF_UP
 
 import numpy as np
 
-RULES_VERSION = "0.5.0-provisional"
+RULES_VERSION = "0.6.0-provisional"
 
 # --------------------------------------------------------------------------
 # Configuration (all tunable) - identical to DEFAULT_CONFIG in crop_rules.js
@@ -54,6 +54,23 @@ DEFAULT_CONFIG = {
         "mustardVegetative": {"enabled": False, "minGreenCover": 0.5, "minBroadLeaf": 0.55, "maxCoherence": 0.30},
         "mustardMature": {"enabled": False, "minBrownCover": 0.35, "maxCoherence": 0.25, "maxGoldenCover": 0.35},
     },
+    # v0.6 MUSTARD IDENTITY CHECKS (MUSTARD_CHECKS.md): a failed check caps the mustard score at identity.cap
+    "identity": {
+        "broadYellow": {"hue": [15, 70], "satMin": 0.45},
+        "disc": {"lumaMax": 0.32, "hue": [8, 50], "satMin": 0.35,                 # 1: dark brown seed disc …
+                 "ringHue": [35, 66], "ringSat": 0.65, "ringVal": 0.45,         # … ringed by yellow rays
+                 "minArea": 4, "maxAreaFrac": 0.08, "maxElongation": 1.8, "minFill": 0.5,
+                 "innerRadius": 1.7, "minInnerCover": 0.75, "outerRadius": 3.5, "maxOuterCover": 0.85, "maxDiscs": 2},
+        "size": {"minAreaFrac": 0.15, "maxElongation": 1.5, "minFill": 0.6, "maxTexture": 0.18},          # 2
+        "rays": {"minAreaFrac": 0.05, "maxElongation": 1.6, "radiusFrac": 0.8, "samples": 64,
+                 "minOrder": 6, "maxOrder": 24, "minPower": 0.25},                                      # 3
+        "tone": {"orangeHueMax": 45, "maxOrangeShare": 0.60, "minYellowFrac": 0.005},                   # 4
+        "carpet": {"grid": 4, "cellMin": 0.02, "minOccupancy": 0.5},                                    # 5
+        "context": {"radius": 3, "minGreenRing": 0.02, "texturedPetals": 0.5},                          # 7
+        "warm": {"satMin": 0.30, "valMin": 0.25, "maxShare": 0.50},                                     # 8
+        "cap": 0.35,
+    },
+    "sunflower": {"minDiscs": 4, "fullDiscs": 16},
     "decision": {"accept": 0.60, "rivalMax": 0.40},
     "vote": {"window": 5, "need": 4, "keep": 3, "staleMs": 1500},   # keep (v0.5): a shown label survives one missed frame
 }
@@ -462,7 +479,138 @@ def measure(ctx, cfg, shared):
         "plantCover": r4(pl / n), "broadLeaf": r4(gk / gc if gc else 0), "coherence": r4(cs / es if es else 0),
         "verticalIndex": r4(vx / es if es else 0), "headDensity": js_fixed(heads / (n / 10000), 2),
         "meanGradient": r4(mg / pl if pl else 0),
+        **identity_measure(ctx, cfg, shared),
     }
+
+
+# --------------------------------------------------------------------------
+# v0.6 Mustard identity measurements (the 8 checks, MUSTARD_CHECKS.md)
+# --------------------------------------------------------------------------
+_ANG16 = [(math.cos(2 * math.pi * k / 16), math.sin(2 * math.pi * k / 16)) for k in range(16)]
+
+
+def _ring_cover(mask, b, k):
+    """Share of 16 points on a circle of k x equivalent radius that fall in mask (-1 if < 12 inside the image)."""
+    h, w = mask.shape
+    r = math.sqrt(b["area"] / math.pi)
+    hit = tot = 0
+    for c, s_ in _ANG16:
+        x, y = js_round(b["cx"] + k * r * c), js_round(b["cy"] + k * r * s_)
+        if x < 0 or y < 0 or x >= w or y >= h:
+            continue
+        tot += 1
+        hit += int(mask[y, x])
+    return hit / tot if tot >= 12 else -1
+
+
+def _angular_order(ctx, cx, cy, rad, N):
+    """Angular Fourier spectrum of luma on a circle: order = argmax_k P_k, power = P_order / sum_k P_k."""
+    Y, w, h = ctx["Y"], ctx["w"], ctx["h"]
+    v = []
+    for j in range(N):
+        a = 2 * math.pi * j / N
+        x, y = js_round(cx + rad * math.cos(a)), js_round(cy + rad * math.sin(a))
+        if x < 0 or y < 0 or x >= w or y >= h:
+            return 0, 0.0
+        v.append(float(Y[y, x]))
+    m = 0.0
+    for x in v:
+        m += x
+    m /= N
+    best, best_k, tot = 0.0, 0, 0.0
+    for k in range(1, N // 2 + 1):
+        re = im = 0.0
+        for j in range(N):
+            a = 2 * math.pi * j * k / N
+            re += (v[j] - m) * math.cos(a)
+            im -= (v[j] - m) * math.sin(a)
+        p = re * re + im * im
+        tot += p
+        if p > best:
+            best, best_k = p, k
+    return (best_k, best / tot) if tot > 0 else (0, 0.0)
+
+
+def identity_measure(ctx, cfg, shared):
+    H, S, V, Y, EXG, mag = (ctx[k] for k in ("H", "S", "V", "Y", "exg", "mag"))
+    n = ctx["n"]
+    I, mc = cfg["identity"], cfg["mustard"]
+    vthr = max(mc["valMinAbs"], mc["valRel"] * ctx["vP95"])
+    by, d = I["broadYellow"], I["disc"]
+    broad = (H >= by["hue"][0]) & (H <= by["hue"][1]) & (S >= by["satMin"]) & (V >= vthr)
+    ring = (H >= d["ringHue"][0]) & (H <= d["ringHue"][1]) & (S >= d["ringSat"]) & (V >= d["ringVal"])
+    dark = (Y < d["lumaMax"]) & (H >= d["hue"][0]) & (H <= d["hue"][1]) & (S >= d["satMin"])
+    nb = int(broad.sum())
+    n_or = int((broad & (H < I["tone"]["orangeHueMax"])).sum())
+    sat = (S >= I["warm"]["satMin"]) & (V >= I["warm"]["valMin"])
+    n_sat, n_warm = int(sat.sum()), int((sat & ((H <= 40) | (H >= 340))).sum())
+    # 1 dark discs ringed by yellow rays, and the flower must end
+    disc_boxes = []
+    for b in components(dark, d["minArea"])[0]:
+        if b["elongation"] > d["maxElongation"] or b["fill"] < d["minFill"] or b["area"] > d["maxAreaFrac"] * n:
+            continue
+        if _ring_cover(ring, b, d["innerRadius"]) < d["minInnerCover"]:
+            continue
+        out = _ring_cover(ring, b, d["outerRadius"])
+        if out < 0 or out > d["maxOuterCover"]:
+            continue
+        disc_boxes.append({"x0": b["x0"], "y0": b["y0"], "x1": b["x1"], "y1": b["y1"]})
+    shared["discBoxes"] = disc_boxes
+    # 2 + 3 the largest yellow unit: one big smooth round head? many radial rays?
+    blobs, lab = components(broad, 5)
+    big = None
+    for b in blobs:
+        if big is None or b["area"] > big["area"]:
+            big = b
+    size_frac, order, power = 0.0, 0, 0.0
+    if big is not None:
+        sz, ry = I["size"], I["rays"]
+        tex = int(((lab == big["id"]) & (mag > 0.25)).sum())
+        if (big["area"] >= sz["minAreaFrac"] * n and big["elongation"] <= sz["maxElongation"] and big["fill"] >= sz["minFill"]
+                and tex / big["area"] < sz["maxTexture"]):
+            size_frac = big["area"] / n
+        if big["area"] >= ry["minAreaFrac"] * n and big["elongation"] <= ry["maxElongation"]:
+            order, power = _angular_order(ctx, big["cx"], big["cy"], ry["radiusFrac"] * math.sqrt(big["area"] / math.pi), ry["samples"])
+    # 5 carpet evenness: share of grid cells with petal cover >= cellMin
+    pm, G, h, w = shared["mustardMask"], I["carpet"]["grid"], ctx["h"], ctx["w"]
+    occ = 0
+    for gy in range(G):
+        for gx in range(G):
+            ya, yb, xa, xb = gy * h // G, (gy + 1) * h // G, gx * w // G, (gx + 1) * w // G
+            if int(pm[ya:yb, xa:xb].sum()) >= I["carpet"]["cellMin"] * (yb - ya) * (xb - xa):
+                occ += 1
+    # 7 plant context: green share of a 'radius'-px ring around the yellow
+    dil = broad
+    for _ in range(I["context"]["radius"]):
+        dil = morph(dil, False)
+    rmask = dil & ~broad
+    rn = int(rmask.sum())
+    rg = int((rmask & (EXG > 0.03) & (V > 0.08) & (H >= 65) & (H <= 170)).sum())
+    r4 = lambda x: js_fixed(x, 4)
+    return {
+        "yellowBroad": r4(nb / n), "discs": len(disc_boxes), "bigHead": r4(size_frac), "rayOrder": order, "rayPower": r4(power),
+        "orangeShare": r4(n_or / nb if nb else 0), "carpetOccupancy": r4(occ / (G * G)), "greenRing": r4(rg / rn if rn else 0),
+        "warmShare": r4(n_warm / n_sat if n_sat else 0),
+    }
+
+
+def mustard_gate(m, cfg):
+    """The FIRST failed identity check, or None when mustard passes all of them."""
+    I = cfg["identity"]
+    if m["discs"] > I["disc"]["maxDiscs"]:
+        return {"check": "1-disc", "reason": f"Yellow flowers with dark centre discs ({m['discs']}) – sunflower-like, not mustard"}
+    if m["bigHead"] > 0:
+        return {"check": "2-size", "reason": "One large smooth yellow head – not small mustard flowers"}
+    ry = I["rays"]
+    if ry["minOrder"] <= m["rayOrder"] <= ry["maxOrder"] and m["rayPower"] >= ry["minPower"]:
+        return {"check": "3-petals", "reason": f"One large flower with ~{m['rayOrder']} rays – daisy / sunflower-like, mustard has 4 petals"}
+    if m["yellowBroad"] >= I["tone"]["minYellowFrac"] and m["orangeShare"] >= I["tone"]["maxOrangeShare"]:
+        return {"check": "4-tone", "reason": f"Flowers are orange-yellow ({_pct(m['orangeShare'])} orange) – marigold / safflower-like, mustard is lemon-yellow"}
+    if m["warmShare"] >= I["warm"]["maxShare"]:
+        return {"check": "8-light", "reason": "Warm / orange light over the whole view – colours unreliable"}
+    if m["greenRing"] < I["context"]["minGreenRing"] and m["petalTexture"] < I["context"]["texturedPetals"]:
+        return {"check": "7-context", "reason": "Yellow with no leaves or stems around it – an object, not flowers"}
+    return None
 
 
 # --------------------------------------------------------------------------
@@ -478,9 +626,11 @@ def _mustard_flower_field(ctx, cfg, sh, m):
     if m["petalCover"] < c["minPetalCover"]:
         return {"score": 0.4 * soft(m["petalCover"], c["minPetalCover"]), "reason": ""}
     ok = m["petalTexture"] >= c["minPetalTexture"] and m["petalSat"] >= c["minPetalSat"]
-    return {"score": 0.62 + 0.3 * soft(m["petalCover"] - c["minPetalCover"], 0.2) if ok else 0.45,
-            "reason": f"Yellow flower carpet over {_pct(m['petalCover'])} of the view" if ok
-            else "Large yellow area, but too flat / pale for flowers"}
+    even = m["carpetOccupancy"] >= cfg["identity"]["carpet"]["minOccupancy"]   # check 5: even carpet, not scattered patches
+    return {"score": 0.62 + 0.3 * soft(m["petalCover"] - c["minPetalCover"], 0.2) if ok and even else 0.45,
+            "reason": "Large yellow area, but too flat / pale for flowers" if not ok
+            else "Yellow patches, but not an even flower carpet (weeds / scattered flowers?)" if not even
+            else f"Yellow flower carpet over {_pct(m['petalCover'])} of the view"}
 
 
 def _mustard_vegetative(ctx, cfg, sh, m):
@@ -511,8 +661,16 @@ def _wheat_vegetative(ctx, cfg, sh, m):
     return {"score": 0.62 if ok else 0.0, "reason": "Narrow, parallel grass-like blades (wheat-like)" if ok else ""}
 
 
+def _sunflower_heads(ctx, cfg, sh, m):
+    c, d = cfg["sunflower"], m["discs"]
+    if d >= c["minDiscs"]:
+        return {"score": 0.62 + 0.3 * soft(d - c["minDiscs"], c["fullDiscs"] - c["minDiscs"]),
+                "reason": f"Large yellow flowers with dark centre discs ({d})", "boxes": sh["discBoxes"]}
+    return {"score": 0.35 * soft(d, c["minDiscs"]), "reason": ""}
+
+
 CROPS = {
-    "mustard": {"label": "Likely mustard", "stages": [
+    "mustard": {"label": "Likely mustard", "gate": mustard_gate, "stages": [
         {"id": "flowers_closeup", "name": "flowering – flower clusters", "evaluate": lambda ctx, cfg, sh, m: mustard_closeup(ctx, cfg["mustard"], sh)},
         {"id": "flowers_field", "name": "flowering – yellow flower carpet", "evaluate": _mustard_flower_field},
         {"id": "vegetative", "name": "leafy, no flowers", "cfgKey": "mustardVegetative", "evaluate": _mustard_vegetative},
@@ -522,6 +680,9 @@ CROPS = {
         {"id": "heads_closeup", "name": "grain heads (shape + spikelets)", "evaluate": lambda ctx, cfg, sh, m: wheat_closeup(ctx, cfg["wheat"], sh)},
         {"id": "ripe_field", "name": "ripe – golden head texture", "evaluate": _wheat_ripe_field},
         {"id": "vegetative", "name": "green, before heading", "cfgKey": "wheatVegetative", "evaluate": _wheat_vegetative},
+    ]},
+    "sunflower": {"label": "Likely sunflower", "stages": [      # v0.6: named look-alike
+        {"id": "heads_discs", "name": "flower heads – dark centre discs", "evaluate": _sunflower_heads},
     ]},
 }
 
@@ -545,6 +706,11 @@ def evaluate_crop(name, ctx, cfg, shared, m):
     best["stages"] = stages
     best.setdefault("evidence", {})
     best.setdefault("boxes", [])
+    gate = CROPS[name].get("gate")
+    if gate and best["score"] > cfg["identity"]["cap"]:     # identity check failed -> cap (cannot vote, cannot block a rival)
+        g = gate(m, cfg)
+        if g:
+            best.update(score=cfg["identity"]["cap"], reason=g["reason"], failedCheck=g["check"], boxes=[])
     return best
 
 
