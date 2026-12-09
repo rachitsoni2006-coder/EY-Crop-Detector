@@ -1,4 +1,4 @@
-"""Wheat vs mustard detector – ONE-FILE version for Pydroid 3 (Android).   Rules 0.6.0-provisional
+"""Wheat vs mustard detector – ONE-FILE version for Pydroid 3 (Android).   Rules 0.6.1-provisional
 
 How to run on the phone:
   1. Pydroid 3 -> menu -> Pip -> install: numpy, pillow, opencv-python
@@ -32,7 +32,7 @@ from decimal import Decimal, ROUND_HALF_UP
 
 import numpy as np
 
-RULES_VERSION = "0.6.0-provisional"
+RULES_VERSION = "0.6.1-provisional"
 
 # --------------------------------------------------------------------------
 # Configuration (all tunable) - identical to DEFAULT_CONFIG in crop_rules.js
@@ -54,6 +54,7 @@ DEFAULT_CONFIG = {
         "maxAreaFrac": 0.12, "minElongation": 2.5, "maxElongation": 14, "minWidth": 4,
         "minRectFill": 0.45, "minPeriodicity": 0.25, "lagPerWidth": [0.3, 1.2],
         "minProfileStd": 0.012, "minHeads": 2, "singleHeadMinLength": 40,
+        "loneHeadMaxFlowers": 8,      # v0.6.1: ONE head among >= 8 mustard flower clusters is a mustard stem with pods
         "singleHeadMaxScore": 0.35,   # v0.5: a lone short head can no longer block the other crop (was 0.5)
     },
     "field": {
@@ -360,6 +361,7 @@ def mustard_closeup(ctx, c, shared):
     n = ctx["n"]
     ym = _petal_mask(ctx, c)
     shared["mustardMask"] = ym
+    shared["mustardClusters"] = 0
     yc = int(ym.sum())
     sat_sum = float(ctx["S"][ym].sum())
     blobs, lab = components(ym, c["minBlobArea"])
@@ -385,6 +387,7 @@ def mustard_closeup(ctx, c, shared):
     vivid = agg_sat >= c["vividSat"] or agg_lift >= c["vividLift"]
     dull = len(clusters) + big >= c["minClusters"] and not vivid
     ncl = 0 if dull else len(clusters) + big
+    shared["mustardClusters"] = ncl
     yellow_frac, mean_sat = yc / n, (sat_sum / yc if yc else 0.0)
     key = soft(ncl, c["minClusters"])
     score = 0.55 * key + 0.2 * soft(yellow_frac, c["fullYellowFrac"]) + 0.25 * clamp01((mean_sat - c["satMin"]) / 0.2)
@@ -440,13 +443,16 @@ def wheat_closeup(ctx, c, shared):
         score = min(score, 0.45)
     if len(heads) == 1 and heads[0]["length"] < c["singleHeadMinLength"]:
         score = min(score, c["singleHeadMaxScore"])
+    stem = len(heads) == 1 and shared.get("mustardClusters", 0) >= c["loneHeadMaxFlowers"]   # v0.6.1: mustard stem with pods
+    if stem:
+        score = min(score, c["singleHeadMaxScore"])
     return {
         "score": score, "key": key,
-        "reason": (f"Elongated grain head{'s' if len(heads) > 1 else ''} visible ({len(heads)})" if heads
+        "reason": "One elongated shape among many mustard flowers – likely a mustard stem with pods, not a wheat ear" if stem else (f"Elongated grain head{'s' if len(heads) > 1 else ''} visible ({len(heads)})" if heads
                    else "Elongated shapes, but no repeated grain structure" if elong else ""),
         "evidence": {"heads": len(heads), "elongated": len(elong), "headHue": js_fixed(hue_mean, 1)},
         "boxes": [{"cx": b["cx"], "cy": b["cy"], "angle": b["angle"], "length": b["length"], "width": b["width"],
-                   "periodicity": js_fixed(b["periodicity"], 3), "lagPerWidth": js_fixed(b["relLag"], 2)} for b in heads],
+                   "periodicity": js_fixed(b["periodicity"], 3), "lagPerWidth": js_fixed(b["relLag"], 2)} for b in ([] if stem else heads)],
     }
 
 

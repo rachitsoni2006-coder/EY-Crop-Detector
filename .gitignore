@@ -15,3 +15,4 @@ downloads/batch2_raw/**/*.[jJ][pP][eE][gG]
 
 # Results CSV written by check_photos.py next to the checked folder
 /crop_results.csv
+/verify-samples/

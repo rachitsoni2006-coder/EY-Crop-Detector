@@ -40,6 +40,7 @@ const frameCases = [
   ["blurred wheat", variants.blurred(scenes.wheatGreen(2)), "none"],
   ["underexposed mustard", variants.dark(scenes.mustard(1)), "none"],
   // v0.6 yellow look-alikes: never mustard
+  ["mustard + one stem read as a head", scenes.mustardWithStem(18), "mustard"],
   ["LOOK-ALIKE: sunflower field", scenes.sunflowerField(13), "sunflower"],
   ["LOOK-ALIKE: sunflower close-up", scenes.sunflowerCloseup(14), ["none", "sunflower"]],
   ["LOOK-ALIKE: many-ray daisy flower", scenes.daisyFlower(15), "none"],

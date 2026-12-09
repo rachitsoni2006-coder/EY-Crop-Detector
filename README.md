@@ -347,7 +347,24 @@ by yellow rays), so sunflower fields say **Likely sunflower**. The formulas, thr
 Python and JS are identical on 105 synthetic frames and all 217 photos. One mustard photo at sunset and one with a
 few flowers became Uncertain (warm light and a disc false alarm). There are only 5 real sunflower photos and no
 marigold, niger, safflower or fenugreek photos, so most look-alike checks are proven only on synthetic frames.
-Results files: `test-images_results_python_v0.6.csv`, `test-images-batch2_results_python_v0.6.csv`.
+### v0.6.1 (9 Dec 2026): a mustard stem is no longer a wheat ear
+
+**Problem (found on the phone live test).** A long mustard stem carries pods at regular intervals, which look like
+the repeating spikelets of a wheat ear. One such "head" scored wheat 0.70. With mustard also above 0.60 the frame was
+"mixed", so the live label stayed Uncertain. The same thing blocked 13 mustard test photos.
+
+**Fix.** If the wheat evidence is a **single head** and the view has **8 or more mustard flower clusters**
+(`wheat.loneHeadMaxFlowers`), that head scores at most 0.35. The reason shown is "likely a mustard stem with pods,
+not a wheat ear". Two or more heads among flowers still count as a mixed scene.
+
+| Test (Python) | v0.6 | v0.6.1 |
+|---|---|---|
+| All 217 photos (correct / Uncertain / wrong) | 114 / 85 / 18 | **120 / 79 / 18** |
+| 73 held-out photos | 38 / 31 / 4 | 40 / 29 / 4 |
+| Synthetic tests | 44 / 44 | 45 / 45 |
+
+Cost: a real mixed field with one wheat ear among many mustard flowers now shows mustard instead of Uncertain.
+Results files: `test-images_results_python_v0.6.csv`, `test-images-batch2_results_python_v0.6.csv` (v0.6.1 numbers).
 
 ## Not verified yet
 
