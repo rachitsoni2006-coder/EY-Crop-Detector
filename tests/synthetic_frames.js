@@ -143,6 +143,32 @@ const scenes = {
     f.head(60, 120, -Math.PI / 2 + 0.1, 85, 12, [150, 195, 95], R);
     return f;
   },
+  // ---- v0.7 early bloom and broad-leaf canopy ----
+  broadLeaves(seed = 19) {        // broad rounded leaves pointing every way (mustard / most dicots), no flowers
+    const R = rng(seed + 1900), f = new Frame().fill(() => { const n = (R() - 0.5) * 20; return [50 + n, 85 + n, 35 + n * 0.5]; });
+    for (let k = 0; k < 70; k++) {
+      const cx = R() * 224, cy = R() * 224, a = R() * Math.PI, L = 14 + R() * 12, W = L * (0.55 + 0.3 * R()), sh = 0.75 + 0.5 * R();
+      const ux = Math.cos(a), uy = Math.sin(a);
+      for (let t = -L; t <= L; t += 0.5) for (let s2 = -W; s2 <= W; s2 += 0.5)
+        if ((t / L) ** 2 + (s2 / W) ** 2 <= 1) f.set(cx + t * ux - s2 * uy, cy + t * uy + s2 * ux, 80 * sh, 135 * sh, 55 * sh);
+    }
+    return f;
+  },
+  sparseMustard(seed = 20) {      // v0.7: early bloom seen from 2-5 m – single tiny lemon flowers over broad leaves
+    const R = rng(seed + 2000), f = scenes.broadLeaves(seed);
+    for (let k = 0; k < 450; k++) f.disc(R() * 224, R() * 224, R() < 0.5 ? 1 : 0, [238, 222, 45]);
+    return f;
+  },
+  sparseOrange(seed = 21) {       // same layout, golden-orange specks (marigold / safflower / niger from afar)
+    const R = rng(seed + 2100), f = scenes.broadLeaves(seed);
+    for (let k = 0; k < 450; k++) f.disc(R() * 224, R() * 224, R() < 0.5 ? 1 : 0, [240, 160, 30]);
+    return f;
+  },
+  broadLeafStems(seed = 22) {     // v0.7: periodic stems / pods / wires in a broad-leaf canopy are not wheat ears
+    const R = rng(seed + 2200), f = scenes.broadLeaves(seed);
+    for (let k = 0; k < 2; k++) f.head(30 + R() * 164, 30 + R() * 164, -Math.PI / 2 + (R() - 0.5) * 0.8, 55, 11, [150, 195, 95], R);
+    return f;
+  },
   mixed(seed = 9) {
     const R = rng(seed + 900), f = scenes.mustard(seed);
     for (let k = 0; k < 4; k++) f.head(30 + R() * 164, 30 + R() * 164, -Math.PI / 2 + (R() - 0.5) * 0.6, 55, 11, [150, 195, 95], R);

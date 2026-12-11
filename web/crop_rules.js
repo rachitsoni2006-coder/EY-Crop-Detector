@@ -18,7 +18,7 @@
 })(typeof self !== "undefined" ? self : this, function () {
   "use strict";
 
-  const RULES_VERSION = "0.6.1-provisional";
+  const RULES_VERSION = "0.7.0-provisional";
 
   /* ------------------------------------------------------------------ */
   /* Configuration (all tunable)                                         */
@@ -70,8 +70,11 @@
       singleHeadMinLength: 40,    // px (PCA length, ~18 % of the box); a LONE head must be this long to count
       loneHeadMaxFlowers: 8,      // v0.6.1: ONE head among ≥ this many mustard flower clusters is a mustard stem with
                                   // pods (pods repeat like spikelets) – it scores at most singleHeadMaxScore
-      singleHeadMaxScore: 0.35    // v0.5: a lone short head scores at most this – below decision.rivalMax, so one
+      singleHeadMaxScore: 0.35,   // v0.5: a lone short head scores at most this – below decision.rivalMax, so one
                                   // stray leaf / stem read as a "head" can no longer block a clear mustard vote (was 0.5)
+      // v0.7 BROAD-LEAF VETO: grain heads need a grass canopy (parallel blades). In a broad-leaf canopy
+      // (parallelIndex < maxParallel) that is not a ripe golden field, "heads" are stems, pods or fence wires.
+      leafVeto: { maxParallel: 0.18, maxGolden: 0.30 }
     },
     field: {                      // FIELD-VIEW and growth-stage cues (whole field region, not one plant)
       textureGrad: 0.15,          // gradient magnitude counted as "textured"
@@ -80,6 +83,10 @@
       tensorRadius: 3,            // structure-tensor window (orientation coherence)
       smallHead: { minArea: 8, minLength: 6, maxLength: 30, minElongation: 2.2, minWidth: 1.5, localDelta: 0.06 },
       mustardFlowerField: { minPetalCover: 0.12, minPetalTexture: 0.15, minPetalSat: 0.76 },   // v0.4: sat was 0.55 (ripe barley passed)
+      // v0.7 SPARSE FLOWERS (early bloom / seen from a distance): many tiny lemon-yellow specks spread over a broad-leaf canopy
+      mustardSparse: { hue: [38, 62], satMin: 0.40, liftRadius: 3, minLift: 0.04, maxSpeckArea: 40, grid: 4,
+        minDensity: 25, fullDensity: 75, minSpread: 0.70, speckHue: [53.5, 58.0],
+        maxParallel: 0.15, maxBigYellow: 0.02, minPlantCover: 0.50 },
       wheatRipeField: { minGoldenCover: 0.45, maxPetalCover: 0.03, minHeadDensity: 10, minCoherence: 0.40 },   // v0.3: coherence was 0.30 (golden stubble passed)
       // Stages below are MEASURED but switched off until real photos give thresholds (see calibration report).
       wheatVegetative: { enabled: false, minGreenCover: 0.5, maxBroadLeaf: 0.35, minCoherence: 0.35 },
@@ -100,7 +107,8 @@
       },
       size: { minAreaFrac: 0.15, maxElongation: 1.5, minFill: 0.6, maxTexture: 0.18 },  // check 2: one big smooth round head
       rays: { minAreaFrac: 0.05, maxElongation: 1.6, radiusFrac: 0.8, samples: 64, minOrder: 6, maxOrder: 24, minPower: 0.25 }, // check 3
-      tone: { orangeHueMax: 45, maxOrangeShare: 0.60, minYellowFrac: 0.005 },             // check 4 (pale petals: mustard.vividSat)
+      tone: { orangeHueMax: 45, maxOrangeShare: 0.60, minYellowFrac: 0.005,               // check 4 (pale petals: mustard.vividSat)
+        hueSatMin: 0.65, minFlowerHue: 49, minHueFrac: 0.005 },                           // 4b (v0.7): median hue of vivid yellow
       carpet: { grid: 4, cellMin: 0.02, minOccupancy: 0.5 },                              // check 5 (field view)
       // check 6 = fine texture: mustard.minClusters / field.mustardFlowerField.minPetalTexture (unchanged)
       context: { radius: 3, minGreenRing: 0.02, texturedPetals: 0.5 },                    // check 7
@@ -401,8 +409,25 @@
     let heads = 0;
     for (const b of components(cand, w, h, sh.minArea))
       if (b.length >= sh.minLength && b.length <= sh.maxLength && b.elongation >= sh.minElongation && b.width >= sh.minWidth) heads++;
+    // v0.7 parallel index: how much of the edge energy shares ONE direction (doubled-angle resultant).
+    // Grass blades and grain heads run parallel (wheat ~0.3), broad leaves point every way (mustard ~0.09).
+    let sxx = 0, syy = 0, sxy = 0;
+    for (let i = 0; i < n; i++) if (plant[i]) { sxx += GX[i] * GX[i]; syy += GY[i] * GY[i]; sxy += GX[i] * GY[i]; }
+    const et = sxx + syy, par = et > 1e-9 ? Math.hypot(sxx - syy, 2 * sxy) / et : 0;
+    // v0.7 specks: tiny yellow dots brighter than their 7×7 surroundings (single mustard flowers far away)
+    const sp = f.mustardSparse, slm = boxMean(Y, w, h, sp.liftRadius), spm = new Uint8Array(n);
+    for (let i = 0; i < n; i++) if (H[i] >= sp.hue[0] && H[i] <= sp.hue[1] && S[i] >= sp.satMin && Y[i] - slm[i] >= sp.minLift) spm[i] = 1;
+    let nSmall = 0, sArea = 0, sHueSum = 0, bigY = 0; const cells = new Set();
+    for (const b of components(spm, w, h, 1)) {
+      if (b.area > sp.maxSpeckArea) { bigY += b.area; continue; }
+      nSmall++; sArea += b.area;
+      let hs = 0; for (const i of b.pix) hs += H[i]; sHueSum += hs;
+      cells.add(Math.min(sp.grid - 1, Math.floor(b.cy * sp.grid / h)) * sp.grid + Math.min(sp.grid - 1, Math.floor(b.cx * sp.grid / w)));
+    }
     const r4 = x => +x.toFixed(4);
     return {
+      parallelIndex: r4(par), speckDensity: +(nSmall / (n / 10000)).toFixed(2),
+      speckSpread: r4(cells.size / (sp.grid * sp.grid)), speckHue: +(sArea ? sHueSum / sArea : 0).toFixed(2), bigYellow: r4(bigY / n),
       petalCover: r4(pc / n), petalSat: r4(pc ? psat / pc : 0), petalTexture: r4(pc ? ptex / pc : 0),
       goldenCover: r4(gold / n), brownCover: r4(brown / n), greenCover: r4(gc / n), plantCover: r4(pl / n),
       broadLeaf: r4(gc ? gk / gc : 0), coherence: r4(es ? cs / es : 0), verticalIndex: r4(es ? vx / es : 0),
@@ -483,6 +508,11 @@
       let c = 0; for (let y = ya; y < yb; y++) for (let x = xa; x < xb; x++) c += pm[y * w + x];
       if (c >= I.carpet.cellMin * (yb - ya) * (xb - xa)) occ++;
     }
+    // 4b median hue of the VIVID yellow only (sandy soil and straw are less saturated): mustard lemon ~58, golden/orange flowers < 49
+    const tn = I.tone, hv = [];
+    for (let i = 0; i < n; i++) if (H[i] >= by.hue[0] && H[i] <= by.hue[1] && S[i] >= tn.hueSatMin && V[i] >= vThr) hv.push(H[i]);
+    const vh = Float64Array.from(hv).sort(), k = vh.length;
+    const fHue = k === 0 ? 0 : k % 2 ? vh[k >> 1] : (vh[k / 2 - 1] + vh[k / 2]) / 2;
     // 7 plant context: green share of a 'radius'-px ring around the yellow
     let dil = broad; for (let k = 0; k < I.context.radius; k++) dil = morph(dil, w, h, false);
     let rn = 0, rg = 0;
@@ -490,7 +520,7 @@
     const r4 = x => +x.toFixed(4);
     return {
       yellowBroad: r4(nb / n), discs: discBoxes.length, bigHead: r4(sizeFrac), rayOrder: order, rayPower: r4(power),
-      orangeShare: r4(nb ? nOr / nb : 0), carpetOccupancy: r4(occ / (G * G)), greenRing: r4(rn ? rg / rn : 0), warmShare: r4(nSat ? nWarm / nSat : 0)
+      orangeShare: r4(nb ? nOr / nb : 0), flowerHue: +fHue.toFixed(2), vividYellow: r4(k / n), carpetOccupancy: r4(occ / (G * G)), greenRing: r4(rn ? rg / rn : 0), warmShare: r4(nSat ? nWarm / nSat : 0)
     };
   }
   /* Returns the FIRST failed identity check, or null when mustard passes all of them. */
@@ -502,6 +532,8 @@
       return { check: "3-petals", reason: `One large flower with ~${m.rayOrder} rays – daisy / sunflower-like, mustard has 4 petals` };
     if (m.yellowBroad >= I.tone.minYellowFrac && m.orangeShare >= I.tone.maxOrangeShare)
       return { check: "4-tone", reason: `Flowers are orange-yellow (${pct(m.orangeShare)} orange) – marigold / safflower-like, mustard is lemon-yellow` };
+    if (m.vividYellow >= I.tone.minHueFrac && m.flowerHue < I.tone.minFlowerHue)
+      return { check: "4-tone", reason: `Flowers are golden / orange (hue ${m.flowerHue.toFixed(0)}°) – marigold / sunflower / niger-like, mustard is lemon-yellow (~58°)` };
     if (m.warmShare >= I.warm.maxShare) return { check: "8-light", reason: "Warm / orange light over the whole view – colours unreliable" };
     if (m.greenRing < I.context.minGreenRing && m.petalTexture < I.context.texturedPetals)
       return { check: "7-context", reason: "Yellow with no leaves or stems around it – an object, not flowers" };
@@ -530,6 +562,20 @@
                 : !even ? "Yellow patches, but not an even flower carpet (weeds / scattered flowers?)"
                 : `Yellow flower carpet over ${pct(m.petalCover)} of the view` };
           } },
+        { id: "flowers_sparse", name: "early bloom – small flowers over leaves", evaluate(ctx, cfg, sh, m) {
+            const c = cfg.field.mustardSparse, fails = [];
+            if (!(m.speckDensity >= c.minDensity)) fails.push("few");
+            if (!(m.speckSpread >= c.minSpread)) fails.push("patchy");
+            if (!(m.speckHue >= c.speckHue[0] && m.speckHue <= c.speckHue[1])) fails.push("colour");
+            if (!(m.parallelIndex <= c.maxParallel)) fails.push("grass");
+            if (!(m.bigYellow <= c.maxBigYellow)) fails.push("big");
+            if (!(m.plantCover >= c.minPlantCover)) fails.push("plants");
+            if (!fails.length) return { score: 0.62 + 0.15 * soft(m.speckDensity - c.minDensity, c.fullDensity - c.minDensity),
+              reason: `Many small lemon-yellow flowers spread over broad leaves (early bloom, ${m.speckDensity.toFixed(0)} per 10k px)` };
+            if (fails.length === 1 && fails[0] === "colour" && m.speckDensity >= c.minDensity)
+              return { score: 0.4, reason: "Small yellow flowers among leaves, but the colour is not mustard's lemon-yellow" };
+            return { score: fails.includes("grass") ? 0 : 0.3 * soft(m.speckDensity, c.minDensity), reason: "" };
+          } },
         { id: "vegetative", name: "leafy, no flowers", cfgKey: "mustardVegetative", evaluate(ctx, cfg, sh, m) {
             const c = cfg.field.mustardVegetative;
             const ok = m.greenCover >= c.minGreenCover && m.broadLeaf >= c.minBroadLeaf && m.coherence <= c.maxCoherence;
@@ -545,7 +591,13 @@
     wheat: {
       label: "Likely wheat",
       stages: [
-        { id: "heads_closeup", name: "grain heads (shape + spikelets)", evaluate: (ctx, cfg, sh) => wheatCloseup(ctx, cfg.wheat, sh) },
+        { id: "heads_closeup", name: "grain heads (shape + spikelets)", evaluate(ctx, cfg, sh, m) {
+            const r = wheatCloseup(ctx, cfg.wheat, sh), v = cfg.wheat.leafVeto;
+            if (r.score > cfg.wheat.singleHeadMaxScore && m.parallelIndex < v.maxParallel && m.goldenCover < v.maxGolden)
+              Object.assign(r, { score: cfg.wheat.singleHeadMaxScore, boxes: [],
+                reason: `Elongated shapes, but among broad leaves (parallel index ${m.parallelIndex.toFixed(2)}) – stems, pods or wires, not wheat ears` });
+            return r;
+          } },
         { id: "ripe_field", name: "ripe – golden head texture", evaluate(ctx, cfg, sh, m) {
             const c = cfg.field.wheatRipeField;
             if (m.goldenCover < c.minGoldenCover || m.petalCover > c.maxPetalCover) return { score: 0.3 * soft(m.goldenCover, c.minGoldenCover), reason: "" };

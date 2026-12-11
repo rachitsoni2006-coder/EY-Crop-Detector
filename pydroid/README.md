@@ -1,6 +1,6 @@
 # Wheat vs mustard – Python version (Pydroid 3 / any Python 3)
 
-This is the same deterministic detector as `web/crop_rules.js` (rules v0.6.1-provisional), rewritten in Python.
+This is the same deterministic detector as `web/crop_rules.js` (rules v0.7.0-provisional), rewritten in Python.
 It has no training, no pretrained model and no network access. The only required packages are **numpy**, and **Pillow** for photos.
 **opencv-python** is needed only for the live camera and for video files.
 

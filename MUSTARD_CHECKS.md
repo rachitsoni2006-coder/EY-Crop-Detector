@@ -198,12 +198,95 @@ $$S'_{\text{wheat,close-up}} = \min(S_{\text{wheat}},\ 0.35) \quad \text{if } N_
 One "head" among many flowers is far more likely a stem than a lone wheat ear. On the 217 photos this turned 6
 mustard photos from Uncertain to correct, with no new errors (all 217: 120 / 79 / 18; held-out: 40 / 29 / 4).
 
+## v0.7 (11 Dec 2026): early bloom from a real field, broad leaves, flower colour
+
+The first real field video (a mustard field in early bloom, filmed through a chain-link fence and then over the
+plants) was **never called mustard by v0.6.1, and was called wheat on 6 of 50 frames**. There were three causes, and
+each got a formula.
+
+### A. Parallel index: grass or broad leaves?
+
+With $g_x, g_y$ the Sobel gradients over the plant pixels $P$:
+
+$$\Pi = \frac{\left|\sum_{P} (g_x^2 - g_y^2) + i\,\sum_{P} 2 g_x g_y\right|}{\sum_{P} (g_x^2 + g_y^2)}$$
+
+This is the length of the mean doubled-angle edge vector. It is 1 when every edge points the same way and 0 when
+edges point every way. Wheat blades and ears run parallel; mustard leaves (and most other broad-leaf crops) are rounded
+and point every way.
+
+| Group (all 600 test photos) | median $\Pi$ | 10–90 % |
+|---|---|---|
+| Mustard, all stages and the field video | 0.09 | 0.03 – 0.27 |
+| Wheat (green, heading, ripe) | 0.29 – 0.39 | 0.10 – 0.66 |
+| Yellow look-alikes (sunflower, marigold, …) | 0.06 – 0.15 | – |
+
+The old "broad leaf" measure (green pixels surviving two erosions) did **not** separate them: medians 0.82 for mustard
+leaves and 0.75 for wheat leaves.
+
+### B. Broad-leaf veto on wheat heads (fence wires, stems, pods)
+
+$$S'_{\text{wheat,close-up}} = \min(S, 0.35) \quad \text{if } \Pi < 0.18 \text{ and golden cover} < 0.30$$
+
+Grain heads only grow in a grass canopy. In a broad-leaf canopy, the elongated, periodic shapes are stems, pods or
+fence wires. Ripe golden fields are exempt, because seen from a distance their texture also points every way. Not one
+correct wheat answer was lost on the 80 wheat photos.
+
+### C. Sparse flowers (early bloom, seen from 2–5 m)
+
+A single mustard flower in the video is only 2–4 px across, so the cluster rule (≥ 5 px blobs) and the carpet rule
+(≥ 12 % yellow) never fire. Also, compressed video turns sunlit leaves yellow-green, so the old petal mask covered
+leaves, not flowers. A **speck** is a component of
+
+$$K = (38° \le H \le 62°) \wedge (S \ge 0.40) \wedge (Y - \bar Y_{7\times 7} \ge 0.04), \qquad \text{area} \le 40\ \text{px}$$
+
+that is, a small yellow dot clearly brighter than its 7 × 7 neighbourhood. The "early bloom" stage scores
+$0.62 + 0.15\cdot\text{soft}(D - 25, 50)$ only if **all** of these hold:
+
+| Quantity | Condition | Why |
+|---|---|---|
+| speck density $D$ (per 10 000 px) | ≥ 25 | many flowers |
+| spread (share of 4 × 4 cells with a speck) | ≥ 0.70 | a field, not a patch |
+| mean speck hue | 53.5° – 58° | lemon yellow; golden / orange flowers are below 52° |
+| parallel index $\Pi$ | ≤ 0.15 | broad leaves, not grass with yellow weeds |
+| big yellow blobs (> 40 px) | ≤ 2 % of the view | otherwise it is a close-up or a carpet – the other rules apply |
+| plant cover | ≥ 0.50 | the view is crop, not sky / fence |
+
+### D. Check 4b: median hue of the vivid yellow
+
+$$h_{50} = \operatorname{median}\{H : 15° \le H \le 70°,\ S \ge 0.65,\ V \ge V_{\text{petal}}\}$$
+
+If at least 0.5 % of the view is vivid yellow and $h_{50} < 49°$, mustard is capped (check "4-tone"). Mustard is lemon
+yellow (median 58°); marigold (42°), safflower (45°), sunflower (50°) and niger (51°) are golden. Only **vivid**
+pixels count, so sandy soil and straw (less saturated) do not pull the hue down. The old orange-share check needed
+60 % of the yellow to be below 45°, so it hardly ever fired.
+
+### Results
+
+| Set | v0.6.1 correct / Uncertain / wrong | v0.7 |
+|---|---|---|
+| Field video, 50 frames (box crops, every second) | 0 / 44 / 6 | **42 / 7 / 1** |
+| Field video replayed like the live app (5 frames/s, 4-of-5 vote) | 0 % of the time mustard | **86 % mustard, 0 % wheat** (Uncertain at the fence + sky start and on leaves with no flowers) |
+| Mustard photos, 240 (all types and stages) | 126 / 101 / 13 | **134 / 99 / 7** |
+| Wheat photos, 80 | 30 / 46 / 4 | 30 / 46 / 4 (unchanged) |
+| Yellow look-alikes and other crops, 217 | 139 / – / 78 | **163 / – / 54** |
+| Held out from tuning (1/3 of the new photos + 2nd half of the video): look-alikes wrong | 22 of 55 | 17 of 55 |
+| Held out: mustard + video correct | 19 of 73 | 42 of 73 |
+
+Thresholds were tuned on two thirds of the new Commons photos and the first half of the video (28–52 s). The held-out
+rows were not looked at while tuning.
+
 ## Limits – be honest about these
 
-- **Very little real look-alike data.** We have only 5 sunflower photos, and none of marigold, niger, safflower,
-  fenugreek or pulses. The disc thresholds sit close to the data: the closest sunflower has 4 discs and the closest
-  mustard has 3. Checks 2, 3 and 7 are proven only on synthetic frames. The field photos and a look-alike set are
-  needed to confirm the thresholds; keep one third of them aside.
+- **One real field video only.** The early-bloom rule was built from one video (one field, one phone, one day). Its
+  thresholds have a small margin: the closest video frame has $\Pi$ = 0.147 against a limit of 0.15. More fields,
+  phones and light conditions are needed.
+- **Look-alikes are still the main error:** 54 of 217 are still called mustard (v0.6.1: 78). The worst are buttercup
+  (lemon-yellow, 9 of 12), niger (7 of 14), sow thistle (5 of 12) and sunflower (13 of 50, mostly fields seen from afar). Buttercup has the same colour and
+  flower size as mustard; colour rules alone can't separate them.
+- **Mustard pods look like wheat ears to these rules.** Detected pod "heads" have the same width (6–10 px), length and
+  spikelet periodicity as wheat ears. 3 of 16 green-pod photos and 1 of 4 dry-pod photos are still called wheat.
+- **Leafy mustard (no flowers) is Uncertain**, not mustard. The parallel index says "broad leaves, not wheat", but
+  fenugreek, pulses and weeds have broad leaves too, so the rules do not vote mustard on leaves alone.
 - **Rapeseed and toria are not separable** from mustard by image (same family). They will be called mustard, which
   matches the usual "rapeseed-mustard" crop group.
 - **Still wrong:** 4 green-wheat photos are still called mustard (yellow-green ears; not a yellow look-alike

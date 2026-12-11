@@ -5,9 +5,9 @@ Point the camera at the crop, or upload a field photo to the dashboard, and the 
 model files, no cloud, no API keys. Preview frames are read into one in-memory canvas,
 analysed, and overwritten. Nothing is saved or uploaded.
 
-> Status: **demo / provisional rules.** The thresholds are hand-set and checked on synthetic frames and
-> 217 freely licensed web photos, but not yet on real field footage. Field photos are needed before anyone relies
-> on the output. A rule score is not a calibrated probability.
+> Status: **demo / provisional rules.** The thresholds are hand-set and checked on synthetic frames, 537 freely
+> licensed web photos and **one real field video** (v0.7). More field footage is needed before anyone relies on the
+> output. A rule score is not a calibrated probability.
 >
 > **v0.6:** yellow alone no longer makes mustard. Eight mustard identity checks (dark sunflower disc, flower size,
 > petal count, colour tone, even carpet, fine texture, plant context, warm light) are described with their formulas in
@@ -365,6 +365,34 @@ not a wheat ear". Two or more heads among flowers still count as a mixed scene.
 
 Cost: a real mixed field with one wheat ear among many mustard flowers now shows mustard instead of Uncertain.
 Results files: `test-images_results_python_v0.6.csv`, `test-images-batch2_results_python_v0.6.csv` (v0.6.1 numbers).
+
+### v0.7 (11 Dec 2026): the real mustard field video
+
+**Problem.** The first real field test (early-bloom mustard, filmed through a fence, then over the plants) showed
+Uncertain almost all the time. The rules never voted mustard, and voted wheat on 6 of 50 frames. Causes:
+1. each flower was only 2–4 px across, too small for the cluster and carpet rules;
+2. fence wires and leaf stems passed the wheat-head test;
+3. the rules had no working leaf-shape cue.
+
+**Fix** (formulas in [`MUSTARD_CHECKS.md`](MUSTARD_CHECKS.md#v07-11-dec-2026-early-bloom-from-a-real-field-broad-leaves-flower-colour)):
+- a **parallel index** (do the edges point one way, as in grass, or every way, as in broad leaves?);
+- a **broad-leaf veto**: no wheat ears in a broad-leaf canopy;
+- a new **early-bloom stage**: many tiny lemon-yellow flowers spread over broad leaves;
+- check **4b**: the median hue of the vivid yellow must be lemon (≥ 49°), not golden or orange.
+
+| Test (Python) | v0.6.1 | v0.7 |
+|---|---|---|
+| Field video, 50 frames: correct / Uncertain / wrong | 0 / 44 / 6 | **42 / 7 / 1** |
+| Field video replayed like the live app (5 frames/s) | never mustard | **mustard 86 % of the time, wheat never** |
+| Original 217 photos | 120 / 79 / 18 | **127 / 76 / 14** |
+| 320 new Commons photos (154 mustard of every type, 166 look-alikes) | 175 / 68 / 77 | **200 / 69 / 51** |
+| Look-alikes called mustard (of 217) | 78 | 54 |
+| Synthetic tests | 45 / 45 | 53 / 53 |
+| Python = JS | – | identical on 130 synthetic frames and 587 photos / video frames |
+
+Still weak: buttercup, niger and sow thistle are often called mustard; mustard pods can look like wheat ears; leafy
+mustard with no flowers is Uncertain. Results files: `test-images_results_python_v0.7.csv`,
+`test-images-batch2_results_python_v0.7.csv`, `verify-samples/*/baseline_results_v0.7.csv`.
 
 ## Not verified yet
 

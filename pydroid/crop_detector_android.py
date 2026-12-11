@@ -1,4 +1,4 @@
-"""Wheat vs mustard detector – ONE-FILE version for Pydroid 3 (Android).   Rules 0.6.1-provisional
+"""Wheat vs mustard detector – ONE-FILE version for Pydroid 3 (Android).   Rules 0.7.0-provisional
 
 How to run on the phone:
   1. Pydroid 3 -> menu -> Pip -> install: numpy, pillow, opencv-python
@@ -32,7 +32,7 @@ from decimal import Decimal, ROUND_HALF_UP
 
 import numpy as np
 
-RULES_VERSION = "0.6.1-provisional"
+RULES_VERSION = "0.7.0-provisional"
 
 # --------------------------------------------------------------------------
 # Configuration (all tunable) - identical to DEFAULT_CONFIG in crop_rules.js
@@ -56,6 +56,9 @@ DEFAULT_CONFIG = {
         "minProfileStd": 0.012, "minHeads": 2, "singleHeadMinLength": 40,
         "loneHeadMaxFlowers": 8,      # v0.6.1: ONE head among >= 8 mustard flower clusters is a mustard stem with pods
         "singleHeadMaxScore": 0.35,   # v0.5: a lone short head can no longer block the other crop (was 0.5)
+        # v0.7 BROAD-LEAF VETO: grain heads need a grass canopy (parallel blades). In a broad-leaf canopy
+        # (parallelIndex < maxParallel) that is not a ripe golden field, "heads" are stems, pods or fence wires.
+        "leafVeto": {"maxParallel": 0.18, "maxGolden": 0.30},
     },
     "field": {
         "textureGrad": 0.15,
@@ -64,6 +67,10 @@ DEFAULT_CONFIG = {
         "tensorRadius": 3,
         "smallHead": {"minArea": 8, "minLength": 6, "maxLength": 30, "minElongation": 2.2, "minWidth": 1.5, "localDelta": 0.06},
         "mustardFlowerField": {"minPetalCover": 0.12, "minPetalTexture": 0.15, "minPetalSat": 0.76},
+        # v0.7 SPARSE FLOWERS (early bloom / seen from a distance): many tiny lemon-yellow specks spread over a broad-leaf canopy
+        "mustardSparse": {"hue": [38, 62], "satMin": 0.40, "liftRadius": 3, "minLift": 0.04, "maxSpeckArea": 40, "grid": 4,
+                          "minDensity": 25, "fullDensity": 75, "minSpread": 0.70, "speckHue": [53.5, 58.0],
+                          "maxParallel": 0.15, "maxBigYellow": 0.02, "minPlantCover": 0.50},
         "wheatRipeField": {"minGoldenCover": 0.45, "maxPetalCover": 0.03, "minHeadDensity": 10, "minCoherence": 0.40},
         # measured but switched off until real photos give thresholds
         "wheatVegetative": {"enabled": False, "minGreenCover": 0.5, "maxBroadLeaf": 0.35, "minCoherence": 0.35},
@@ -80,7 +87,8 @@ DEFAULT_CONFIG = {
         "size": {"minAreaFrac": 0.15, "maxElongation": 1.5, "minFill": 0.6, "maxTexture": 0.18},          # 2
         "rays": {"minAreaFrac": 0.05, "maxElongation": 1.6, "radiusFrac": 0.8, "samples": 64,
                  "minOrder": 6, "maxOrder": 24, "minPower": 0.25},                                      # 3
-        "tone": {"orangeHueMax": 45, "maxOrangeShare": 0.60, "minYellowFrac": 0.005},                   # 4
+        "tone": {"orangeHueMax": 45, "maxOrangeShare": 0.60, "minYellowFrac": 0.005,
+                 "hueSatMin": 0.65, "minFlowerHue": 49, "minHueFrac": 0.005},   # 4b (v0.7): median hue of vivid yellow                   # 4
         "carpet": {"grid": 4, "cellMin": 0.02, "minOccupancy": 0.5},                                    # 5
         "context": {"radius": 3, "minGreenRing": 0.02, "texturedPetals": 0.5},                          # 7
         "warm": {"satMin": 0.30, "valMin": 0.25, "maxShare": 0.50},                                     # 8
@@ -493,8 +501,30 @@ def measure(ctx, cfg, shared):
         if (sh["minLength"] <= b["length"] <= sh["maxLength"] and b["elongation"] >= sh["minElongation"]
                 and b["width"] >= sh["minWidth"]):
             heads += 1
+    # v0.7 parallel index: how much of the edge energy shares ONE direction (doubled-angle resultant).
+    # Grass blades and grain heads run parallel (wheat ~0.3), broad leaves point every way (mustard ~0.09).
+    gxx, gyy, gxy = (GX * GX)[plant], (GY * GY)[plant], (GX * GY)[plant]
+    et = float(gxx.sum()) + float(gyy.sum())
+    par = math.hypot(float(gxx.sum()) - float(gyy.sum()), 2 * float(gxy.sum())) / et if et > 1e-9 else 0.0
+    # v0.7 specks: tiny yellow dots brighter than their 7x7 surroundings (single mustard flowers far away)
+    sp = f["mustardSparse"]
+    lift = Y - box_mean(Y, sp["liftRadius"])
+    spm = (H >= sp["hue"][0]) & (H <= sp["hue"][1]) & (S >= sp["satMin"]) & (lift >= sp["minLift"])
+    sblobs, slab = components(spm, 1)
+    small = [b for b in sblobs if b["area"] <= sp["maxSpeckArea"]]
+    big_y = sum(b["area"] for b in sblobs if b["area"] > sp["maxSpeckArea"])
+    s_area = sum(b["area"] for b in small)
+    s_hue = 0.0
+    cells = set()
+    if small:
+        hs = np.bincount(slab.ravel(), weights=H.ravel())
+        s_hue = sum(hs[b["id"]] for b in small) / s_area
+        G = sp["grid"]
+        cells = {(min(G - 1, int(b["cy"] * G / h)), min(G - 1, int(b["cx"] * G / w))) for b in small}
     r4 = lambda x: js_fixed(x, 4)
     return {
+        "parallelIndex": r4(par), "speckDensity": js_fixed(len(small) / (n / 10000), 2),
+        "speckSpread": r4(len(cells) / (sp["grid"] * sp["grid"])), "speckHue": js_fixed(s_hue, 2), "bigYellow": r4(big_y / n),
         "petalCover": r4(pc / n), "petalSat": r4(psat / pc if pc else 0), "petalTexture": r4(ptex / pc if pc else 0),
         "goldenCover": r4(int(gold.sum()) / n), "brownCover": r4(int(brown.sum()) / n), "greenCover": r4(gc / n),
         "plantCover": r4(pl / n), "broadLeaf": r4(gk / gc if gc else 0), "coherence": r4(cs / es if es else 0),
@@ -563,6 +593,11 @@ def identity_measure(ctx, cfg, shared):
     dark = (Y < d["lumaMax"]) & (H >= d["hue"][0]) & (H <= d["hue"][1]) & (S >= d["satMin"])
     nb = int(broad.sum())
     n_or = int((broad & (H < I["tone"]["orangeHueMax"])).sum())
+    # 4b median hue of the VIVID yellow only (sandy soil and straw are less saturated): mustard lemon ~58, golden/orange flowers < 49
+    tn = I["tone"]
+    vh = np.sort(H[(H >= by["hue"][0]) & (H <= by["hue"][1]) & (S >= tn["hueSatMin"]) & (V >= vthr)].astype(np.float64))
+    k = len(vh)
+    f_hue = 0.0 if k == 0 else float(vh[k // 2]) if k % 2 else (float(vh[k // 2 - 1]) + float(vh[k // 2])) / 2
     sat = (S >= I["warm"]["satMin"]) & (V >= I["warm"]["valMin"])
     n_sat, n_warm = int(sat.sum()), int((sat & ((H <= 40) | (H >= 340))).sum())
     # 1 dark discs ringed by yellow rays, and the flower must end
@@ -610,7 +645,7 @@ def identity_measure(ctx, cfg, shared):
     r4 = lambda x: js_fixed(x, 4)
     return {
         "yellowBroad": r4(nb / n), "discs": len(disc_boxes), "bigHead": r4(size_frac), "rayOrder": order, "rayPower": r4(power),
-        "orangeShare": r4(n_or / nb if nb else 0), "carpetOccupancy": r4(occ / (G * G)), "greenRing": r4(rg / rn if rn else 0),
+        "orangeShare": r4(n_or / nb if nb else 0), "flowerHue": js_fixed(f_hue, 2), "vividYellow": r4(k / n), "carpetOccupancy": r4(occ / (G * G)), "greenRing": r4(rg / rn if rn else 0),
         "warmShare": r4(n_warm / n_sat if n_sat else 0),
     }
 
@@ -627,6 +662,8 @@ def mustard_gate(m, cfg):
         return {"check": "3-petals", "reason": f"One large flower with ~{m['rayOrder']} rays – daisy / sunflower-like, mustard has 4 petals"}
     if m["yellowBroad"] >= I["tone"]["minYellowFrac"] and m["orangeShare"] >= I["tone"]["maxOrangeShare"]:
         return {"check": "4-tone", "reason": f"Flowers are orange-yellow ({_pct(m['orangeShare'])} orange) – marigold / safflower-like, mustard is lemon-yellow"}
+    if m["vividYellow"] >= I["tone"]["minHueFrac"] and m["flowerHue"] < I["tone"]["minFlowerHue"]:
+        return {"check": "4-tone", "reason": f"Flowers are golden / orange (hue {js_fixed_str(m['flowerHue'], 0)}°) – marigold / sunflower / niger-like, mustard is lemon-yellow (~58°)"}
     if m["warmShare"] >= I["warm"]["maxShare"]:
         return {"check": "8-light", "reason": "Warm / orange light over the whole view – colours unreliable"}
     if m["greenRing"] < I["context"]["minGreenRing"] and m["petalTexture"] < I["context"]["texturedPetals"]:
@@ -652,6 +689,32 @@ def _mustard_flower_field(ctx, cfg, sh, m):
             "reason": "Large yellow area, but too flat / pale for flowers" if not ok
             else "Yellow patches, but not an even flower carpet (weeds / scattered flowers?)" if not even
             else f"Yellow flower carpet over {_pct(m['petalCover'])} of the view"}
+
+
+def _mustard_sparse(ctx, cfg, sh, m):
+    c = cfg["field"]["mustardSparse"]
+    fails = [why for ok, why in (
+        (m["speckDensity"] >= c["minDensity"], "few"),
+        (m["speckSpread"] >= c["minSpread"], "patchy"),
+        (c["speckHue"][0] <= m["speckHue"] <= c["speckHue"][1], "colour"),
+        (m["parallelIndex"] <= c["maxParallel"], "grass"),
+        (m["bigYellow"] <= c["maxBigYellow"], "big"),
+        (m["plantCover"] >= c["minPlantCover"], "plants")) if not ok]
+    if not fails:
+        return {"score": 0.62 + 0.15 * soft(m["speckDensity"] - c["minDensity"], c["fullDensity"] - c["minDensity"]),
+                "reason": f"Many small lemon-yellow flowers spread over broad leaves (early bloom, {js_fixed_str(m['speckDensity'], 0)} per 10k px)"}
+    if fails == ["colour"] and m["speckDensity"] >= c["minDensity"]:
+        return {"score": 0.4, "reason": "Small yellow flowers among leaves, but the colour is not mustard's lemon-yellow"}
+    return {"score": 0.3 * soft(m["speckDensity"], c["minDensity"]) if "grass" not in fails else 0.0, "reason": ""}
+
+
+def _wheat_heads(ctx, cfg, sh, m):
+    r = wheat_closeup(ctx, cfg["wheat"], sh)
+    v = cfg["wheat"]["leafVeto"]
+    if r["score"] > cfg["wheat"]["singleHeadMaxScore"] and m["parallelIndex"] < v["maxParallel"] and m["goldenCover"] < v["maxGolden"]:
+        r.update(score=cfg["wheat"]["singleHeadMaxScore"], boxes=[],
+                 reason=f"Elongated shapes, but among broad leaves (parallel index {js_fixed_str(m['parallelIndex'], 2)}) – stems, pods or wires, not wheat ears")
+    return r
 
 
 def _mustard_vegetative(ctx, cfg, sh, m):
@@ -694,11 +757,12 @@ CROPS = {
     "mustard": {"label": "Likely mustard", "gate": mustard_gate, "stages": [
         {"id": "flowers_closeup", "name": "flowering – flower clusters", "evaluate": lambda ctx, cfg, sh, m: mustard_closeup(ctx, cfg["mustard"], sh)},
         {"id": "flowers_field", "name": "flowering – yellow flower carpet", "evaluate": _mustard_flower_field},
+        {"id": "flowers_sparse", "name": "early bloom – small flowers over leaves", "evaluate": _mustard_sparse},
         {"id": "vegetative", "name": "leafy, no flowers", "cfgKey": "mustardVegetative", "evaluate": _mustard_vegetative},
         {"id": "mature", "name": "mature pods", "cfgKey": "mustardMature", "evaluate": _mustard_mature},
     ]},
     "wheat": {"label": "Likely wheat", "stages": [
-        {"id": "heads_closeup", "name": "grain heads (shape + spikelets)", "evaluate": lambda ctx, cfg, sh, m: wheat_closeup(ctx, cfg["wheat"], sh)},
+        {"id": "heads_closeup", "name": "grain heads (shape + spikelets)", "evaluate": _wheat_heads},
         {"id": "ripe_field", "name": "ripe – golden head texture", "evaluate": _wheat_ripe_field},
         {"id": "vegetative", "name": "green, before heading", "cfgKey": "wheatVegetative", "evaluate": _wheat_vegetative},
     ]},
