@@ -1,0 +1,67 @@
+# Test photos for your own checking
+
+| Folder | What is in it | Photos |
+|---|---|---|
+| top level, `1_…jpg` to `9_…jpg` | A quick set: 6 photos that are not mustard and 3 mustard. The expected answer is in the file name | 9 |
+| `existing/batch1`, `existing/batch2` | The 217 photos the rules were tuned and checked on (copies of `test-images/` and `test-images-batch2/`) | 217 |
+| `new-commons-2026-12-09/` | Every mustard type, plus 12 kinds of yellow look-alike (details below). Two thirds were used to tune v0.7 | 320 |
+| `field-video-2026-12-10/` | One frame per second (28–77 s) of your real field video: the guide-box crop only. Early-bloom mustard | 50 |
+
+The folder names give the right answer:
+
+- `mustard/<stage>/` – the photo **is** mustard.
+- `wheat/<stage>/` – the photo **is** wheat.
+- `hard-cases/` – the photo is **not** mustard or wheat. "Uncertain" is a correct answer for these. If the file name
+  contains a crop the app knows, that label also counts as correct: `sunflower_…` accepts "Likely sunflower",
+  `wild_mustard_…` accepts "Likely mustard".
+
+## What the new set contains
+
+**Mustard (154 photos):**
+
+- Fields in India, Bangladesh, Nepal and Pakistan, and other mustard fields.
+- Rapeseed / *gobhi sarson* (*B. napus*) fields and close-ups.
+- Indian mustard / *rai* (*B. juncea*).
+- *Sarson* / *toria* (*B. rapa*), black mustard (*B. nigra*), white mustard (*Sinapis alba*), taramira (*Eruca*) and
+  Ethiopian mustard (*B. carinata*).
+- Leafy plants, green pods and mature dry pods.
+
+**Not mustard (166 photos):**
+
+- Sunflower fields and close-ups, marigold, field marigold (calendula), niger (*ramtil*) and safflower (*kusum*).
+- Fenugreek (*methi*) and pigeon pea (*arhar*).
+- Weeds: sow thistle, buttercup and wild radish.
+- Wild mustard / charlock (a mustard-family weed, so "Likely mustard" counts as correct).
+
+All photos are freely licensed and come from Wikimedia Commons. `new-commons-2026-12-09/SOURCES.csv` lists the author,
+licence and source page of every photo. Keep that file with the photos whenever you share them.
+
+## How to test
+
+- **Browser (live page):** on the dashboard, open *Test on recorded footage* → *or a folder*, choose a folder, and
+  download the results CSV.
+- **Phone (Pydroid):** in `crop_detector_android.py`, choose option **2** and type the folder path. It writes
+  `crop_results.csv` into that folder.
+- **Computer:** run `python pydroid/check_photos.py verify-samples/new-commons-2026-12-09`.
+  The video frames are already box crops, so add `whole`:
+  `python pydroid/check_photos.py verify-samples/field-video-2026-12-10 whole`.
+
+## Results to compare with (Python, field region; video frames: whole)
+
+The files `baseline_results_v0.7.csv` (and the older `baseline_results_v0.6.1.csv`) have one row per photo.
+
+| Set | v0.6.1 correct / Uncertain / wrong | v0.7 |
+|---|---|---|
+| `existing/` (217) | 120 / 79 / 18 | 127 / 76 / 14 |
+| `new-commons-2026-12-09/` (320) | 175 / 68 / 77 | 200 / 69 / 51 |
+| `field-video-2026-12-10/` (50) | 0 / 44 / 6 | **42 / 7 / 1** |
+
+**Still weak in v0.7:**
+
+- Look-alikes called mustard: buttercup 9 of 12, niger 7 of 14, sow thistle 5 of 12, sunflower 13 of 50 (mostly
+  fields seen from afar), calendula 3 of 9.
+- Mustard pods are sometimes called wheat (3 of 16 green-pod photos, 1 of 4 dry-pod photos).
+- Leafy mustard with no flowers is Uncertain.
+
+Thresholds were tuned on two thirds of the new photos and the first half of the video. To keep later tests honest,
+judge new rule changes on fresh photos or videos that were not used for tuning.

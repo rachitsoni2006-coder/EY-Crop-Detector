@@ -1,4 +1,20 @@
-# Test report – wheat vs mustard detector, rules v0.6.1-provisional
+# Test report – wheat vs mustard detector, rules v0.7.0-provisional
+
+## v0.7 re-test (real field video + 537 photos, 11 Dec 2026)
+
+| Area | Result |
+|---|---|
+| Real mustard field video (early bloom, phone, 91 s) | v0.6.1: never mustard. **v0.7: 42 / 50 frames mustard, 1 wheat** (fence + sky frame); replayed at 5 frames/s with the 4-of-5 vote: **mustard 86 % of the time, wheat 0 %** |
+| Mustard photos, 240 (leafy, flowering, green pods, dry pods; *napus, juncea, rapa, nigra, alba, Eruca, carinata*) | 134 correct / 99 Uncertain / 7 wrong (v0.6.1: 126 / 101 / 13) |
+| Wheat photos, 80 | 30 / 46 / 4 (unchanged) |
+| Look-alikes and other crops, 217 | 54 called mustard or wheat (v0.6.1: 78) |
+| Held out from tuning (107 photos + 25 video frames) | look-alikes wrong 22 → 17 of 55; mustard + video correct 19 → 42 of 73 |
+| Synthetic tests | **53 / 53 pass** (new: early bloom, orange specks, broad leaves, stems among broad leaves, parallel index) |
+| Python = JS, same pixels | identical on 130 synthetic frames, 537 photos and 50 video frames |
+| One-file Android build | same scores as `crop_rules.py` on 90 / 90 checked; all menu options work |
+
+Details and formulas: `MUSTARD_CHECKS.md`, section v0.7.
+
 
 v0.6 adds the 8 mustard identity checks (`MUSTARD_CHECKS.md`); its re-test is in the next section. v0.5 fixed finding 1
 below (flickering live labels). The rest of this report is the v0.4 run.
@@ -18,7 +34,7 @@ below (flickering live labels). The rest of this report is the v0.4 run.
 
 
 Run on a Mac (Python 3.14, numpy 2.5, Pillow 13, OpenCV 5.1; Node 24; Chrome-engine browser pane), 6 Dec 2026.
-All photos are freely licensed Wikimedia Commons photos. **No real field footage or phone has been tested yet.**
+All photos are freely licensed Wikimedia Commons photos. (This was true on 6 Dec; see the v0.7 section for the first field video.)
 
 ## v0.5 re-test (after the flicker fix)
 

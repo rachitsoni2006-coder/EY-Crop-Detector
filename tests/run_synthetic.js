@@ -45,7 +45,13 @@ const frameCases = [
   ["LOOK-ALIKE: sunflower close-up", scenes.sunflowerCloseup(14), ["none", "sunflower"]],
   ["LOOK-ALIKE: many-ray daisy flower", scenes.daisyFlower(15), "none"],
   ["LOOK-ALIKE: orange marigolds", scenes.marigold(16), "none"],
-  ["LOOK-ALIKE: mustard in sunset light", variants.sunset(scenes.mustardFieldView(10)), "none"]
+  ["LOOK-ALIKE: mustard in sunset light", variants.sunset(scenes.mustardFieldView(10)), "none"],
+  // v0.7 early bloom + broad-leaf veto
+  ["EARLY BLOOM: tiny flowers over leaves", scenes.sparseMustard(20), "mustard"],
+  ["EARLY BLOOM: same, in shade (x0.5)", variants.shade(scenes.sparseMustard(20)), ["mustard", "none"]],
+  ["broad leaves, no flowers", scenes.broadLeaves(19), "none"],
+  ["LOOK-ALIKE: orange specks over leaves", scenes.sparseOrange(21), "none"],
+  ["stems / pods among broad leaves", scenes.broadLeafStems(22), "none"]
 ];
 for (const [name, f, want] of frameCases) { const r = CR.analyzeFrame(f); check(name, r.vote, want, summary(r)); }
 
@@ -55,6 +61,12 @@ for (const [name, f, want] of frameCases) { const r = CR.analyzeFrame(f); check(
 for (const [name, f, want] of [["daisy → check 3 (petals)", scenes.daisyFlower(15), "3-petals"], ["sunflower field → check 1 (disc)", scenes.sunflowerField(13), "1-disc"]]) {
   const r = CR.analyzeFrame(f); check(name, r.crops.mustard.failedCheck, want, summary(r));
 }
+
+// v0.7: the right rule does the work
+{ const r = CR.analyzeFrame(scenes.sparseMustard(20)); check("early bloom → flowers_sparse ≥ 0.6", r.crops.mustard.stages.flowers_sparse >= 0.6, true, summary(r) + " m=" + JSON.stringify(r.measurements)); }
+{ const r = CR.analyzeFrame(scenes.broadLeafStems(22)); check("stems → broad-leaf veto", /among broad leaves/.test(r.crops.wheat.reason), true, summary(r) + " par=" + r.measurements.parallelIndex); }
+{ const a = CR.analyzeFrame(scenes.wheatGreen(2)).measurements.parallelIndex, b = CR.analyzeFrame(scenes.broadLeaves(19)).measurements.parallelIndex;
+  check("parallel index: grass > broad leaves", a > b, true, `wheat=${a} leaves=${b}`); }
 
 // unusable frames must say so (not just vote none)
 for (const [name, f] of [["empty wall", scenes.emptyWall(7)], ["blurred mustard", variants.blurred(scenes.mustard(1))], ["underexposed", variants.dark(scenes.mustard(1))]]) {
