@@ -17,7 +17,7 @@ from decimal import Decimal, ROUND_HALF_UP
 
 import numpy as np
 
-RULES_VERSION = "0.7.0-provisional"
+RULES_VERSION = "0.8.0-provisional"
 
 # --------------------------------------------------------------------------
 # Configuration (all tunable) - identical to DEFAULT_CONFIG in crop_rules.js
@@ -33,6 +33,7 @@ DEFAULT_CONFIG = {
         "minBlobArea": 5, "maxClusterFrac": 0.06, "maxElongation": 3.5, "minFill": 0.25,
         "minClusterWidth": 2.5, "bigBlobMinTexture": 0.18, "minClusters": 4, "fullYellowFrac": 0.03,
         "vividSat": 0.72, "vividLift": 0.10, "liftRadiusFrac": 0.03,   # v0.4: clusters must be vivid OR stand out
+        "grassVeto": {"minParallel": 0.30, "maxClusterSat": 0.70, "cap": 0.35},   # v0.8: dull clusters among grass = ears
     },
     "wheat": {
         "localRadiusFrac": 0.06, "localDelta": 0.015, "minArea": 80, "minLength": 25,
@@ -44,6 +45,8 @@ DEFAULT_CONFIG = {
         # v0.7 BROAD-LEAF VETO: grain heads need a grass canopy (parallel blades). In a broad-leaf canopy
         # (parallelIndex < maxParallel) that is not a ripe golden field, "heads" are stems, pods or fence wires.
         "leafVeto": {"maxParallel": 0.18, "maxGolden": 0.30},
+        # v0.8 WHEAT IDENTITY CHECKS (WHEAT_CHECKS.md)
+        "stubble": {"minGolden": 0.50, "maxVertical": 0.40},   # golden + edges mostly lying flat -> cut straw
     },
     "field": {
         "textureGrad": 0.15,
@@ -56,9 +59,11 @@ DEFAULT_CONFIG = {
         "mustardSparse": {"hue": [38, 62], "satMin": 0.40, "liftRadius": 3, "minLift": 0.04, "maxSpeckArea": 40, "grid": 4,
                           "minDensity": 25, "fullDensity": 75, "minSpread": 0.70, "speckHue": [53.5, 58.0],
                           "maxParallel": 0.15, "maxBigYellow": 0.02, "minPlantCover": 0.50},
-        "wheatRipeField": {"minGoldenCover": 0.45, "maxPetalCover": 0.03, "minHeadDensity": 10, "minCoherence": 0.40},
+        "wheatRipeField": {"minGoldenCover": 0.45, "maxPetalCover": 0.03, "minHeadDensity": 10, "minCoherence": 0.40,
+                           "uprightMinHeads": 6, "uprightMinVertical": 0.55},   # v0.8: OR standing (upright) golden stalks with some heads
         # measured but switched off until real photos give thresholds
-        "wheatVegetative": {"enabled": False, "minGreenCover": 0.5, "maxBroadLeaf": 0.35, "minCoherence": 0.35},
+        # v0.8 GREEN CEREAL CANOPY: upright, parallel green blades (before the ears ripen)
+        "wheatVegetative": {"enabled": True, "minGreenCover": 0.30, "minParallel": 0.40, "minVertical": 0.60, "maxPetalCover": 0.03},
         "mustardVegetative": {"enabled": False, "minGreenCover": 0.5, "minBroadLeaf": 0.55, "maxCoherence": 0.30},
         "mustardMature": {"enabled": False, "minBrownCover": 0.35, "maxCoherence": 0.25, "maxGoldenCover": 0.35},
     },
@@ -693,6 +698,15 @@ def _mustard_sparse(ctx, cfg, sh, m):
     return {"score": 0.3 * soft(m["speckDensity"], c["minDensity"]) if "grass" not in fails else 0.0, "reason": ""}
 
 
+def _mustard_clusters(ctx, cfg, sh, m):
+    r = mustard_closeup(ctx, cfg["mustard"], sh)
+    g = cfg["mustard"]["grassVeto"]
+    if r["score"] > g["cap"] and m["parallelIndex"] >= g["minParallel"] and r["evidence"]["clusterSat"] < g["maxClusterSat"]:
+        r.update(score=g["cap"], boxes=[],
+                 reason=f"Dull yellow-green clusters in an upright grass canopy (parallel index {js_fixed_str(m['parallelIndex'], 2)}) – sunlit wheat / barley ears, not mustard petals")
+    return r
+
+
 def _wheat_heads(ctx, cfg, sh, m):
     r = wheat_closeup(ctx, cfg["wheat"], sh)
     v = cfg["wheat"]["leafVeto"]
@@ -718,7 +732,8 @@ def _wheat_ripe_field(ctx, cfg, sh, m):
     c = cfg["field"]["wheatRipeField"]
     if m["goldenCover"] < c["minGoldenCover"] or m["petalCover"] > c["maxPetalCover"]:
         return {"score": 0.3 * soft(m["goldenCover"], c["minGoldenCover"]), "reason": ""}
-    good = m["headDensity"] >= c["minHeadDensity"] and m["coherence"] >= c["minCoherence"]
+    good = ((m["headDensity"] >= c["minHeadDensity"] and m["coherence"] >= c["minCoherence"])
+            or (m["headDensity"] >= c["uprightMinHeads"] and m["verticalIndex"] >= c["uprightMinVertical"]))
     return {"score": 0.62 + 0.2 * soft(m["headDensity"] - c["minHeadDensity"], 15) if good else 0.45,
             "reason": f"Golden field with dense grain-head texture ({_pct(m['goldenCover'])} golden; barley looks alike)" if good
             else "Golden field, but grain-head texture not clear – move closer"}
@@ -726,8 +741,18 @@ def _wheat_ripe_field(ctx, cfg, sh, m):
 
 def _wheat_vegetative(ctx, cfg, sh, m):
     c = cfg["field"]["wheatVegetative"]
-    ok = m["greenCover"] >= c["minGreenCover"] and m["broadLeaf"] <= c["maxBroadLeaf"] and m["coherence"] >= c["minCoherence"]
-    return {"score": 0.62 if ok else 0.0, "reason": "Narrow, parallel grass-like blades (wheat-like)" if ok else ""}
+    ok = (m["greenCover"] >= c["minGreenCover"] and m["parallelIndex"] >= c["minParallel"]
+          and m["verticalIndex"] >= c["minVertical"] and m["petalCover"] < c["maxPetalCover"])
+    return {"score": 0.62 if ok else 0.0,
+            "reason": f"Upright, parallel green blades (parallel index {js_fixed_str(m['parallelIndex'], 2)}) – green wheat-like cereal; barley / oats look alike" if ok else ""}
+
+
+def wheat_gate(m, cfg):
+    """v0.8: the first failed wheat identity check, or None."""
+    st = cfg["wheat"]["stubble"]
+    if m["goldenCover"] >= st["minGolden"] and m["verticalIndex"] <= st["maxVertical"]:
+        return {"check": "W1-stubble", "reason": f"Golden straw lying flat or in cut rows (vertical index {js_fixed_str(m['verticalIndex'], 2)}) – looks harvested (stubble), not a standing crop"}
+    return None
 
 
 def _sunflower_heads(ctx, cfg, sh, m):
@@ -740,16 +765,16 @@ def _sunflower_heads(ctx, cfg, sh, m):
 
 CROPS = {
     "mustard": {"label": "Likely mustard", "gate": mustard_gate, "stages": [
-        {"id": "flowers_closeup", "name": "flowering – flower clusters", "evaluate": lambda ctx, cfg, sh, m: mustard_closeup(ctx, cfg["mustard"], sh)},
+        {"id": "flowers_closeup", "name": "flowering – flower clusters", "evaluate": _mustard_clusters},
         {"id": "flowers_field", "name": "flowering – yellow flower carpet", "evaluate": _mustard_flower_field},
         {"id": "flowers_sparse", "name": "early bloom – small flowers over leaves", "evaluate": _mustard_sparse},
         {"id": "vegetative", "name": "leafy, no flowers", "cfgKey": "mustardVegetative", "evaluate": _mustard_vegetative},
         {"id": "mature", "name": "mature pods", "cfgKey": "mustardMature", "evaluate": _mustard_mature},
     ]},
-    "wheat": {"label": "Likely wheat", "stages": [
+    "wheat": {"label": "Likely wheat", "gate": wheat_gate, "stages": [
         {"id": "heads_closeup", "name": "grain heads (shape + spikelets)", "evaluate": _wheat_heads},
         {"id": "ripe_field", "name": "ripe – golden head texture", "evaluate": _wheat_ripe_field},
-        {"id": "vegetative", "name": "green, before heading", "cfgKey": "wheatVegetative", "evaluate": _wheat_vegetative},
+        {"id": "vegetative", "name": "green – upright cereal blades", "cfgKey": "wheatVegetative", "evaluate": _wheat_vegetative},
     ]},
     "sunflower": {"label": "Likely sunflower", "stages": [      # v0.6: named look-alike
         {"id": "heads_discs", "name": "flower heads – dark centre discs", "evaluate": _sunflower_heads},

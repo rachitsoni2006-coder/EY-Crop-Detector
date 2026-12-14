@@ -18,7 +18,7 @@
 })(typeof self !== "undefined" ? self : this, function () {
   "use strict";
 
-  const RULES_VERSION = "0.7.0-provisional";
+  const RULES_VERSION = "0.8.0-provisional";
 
   /* ------------------------------------------------------------------ */
   /* Configuration (all tunable)                                         */
@@ -51,7 +51,10 @@
       // duller and blend in. Tuned on 2/3 of 217 Commons photos (batch 1 + 2), checked on the other 1/3.
       vividSat: 0.72,             // mean saturation of all cluster pixels
       vividLift: 0.10,            // …or mean (luma − local mean luma) of all cluster pixels
-      liftRadiusFrac: 0.03        // local-mean window for the lift (fraction of size)
+      liftRadiusFrac: 0.03,       // local-mean window for the lift (fraction of size)
+      // v0.8 GRASS CHECK: dull clusters (mean saturation < maxClusterSat) in an upright grass canopy
+      // (parallelIndex >= minParallel) are sunlit wheat / barley ears, not mustard petals → capped
+      grassVeto: { minParallel: 0.30, maxClusterSat: 0.70, cap: 0.35 }
     },
     wheat: {
       localRadiusFrac: 0.06,      // window for "brighter than surroundings" (fraction of size)
@@ -74,7 +77,9 @@
                                   // stray leaf / stem read as a "head" can no longer block a clear mustard vote (was 0.5)
       // v0.7 BROAD-LEAF VETO: grain heads need a grass canopy (parallel blades). In a broad-leaf canopy
       // (parallelIndex < maxParallel) that is not a ripe golden field, "heads" are stems, pods or fence wires.
-      leafVeto: { maxParallel: 0.18, maxGolden: 0.30 }
+      leafVeto: { maxParallel: 0.18, maxGolden: 0.30 },
+      // v0.8 WHEAT IDENTITY CHECK W1 (WHEAT_CHECKS.md): golden + edges mostly lying flat → cut straw (stubble)
+      stubble: { minGolden: 0.50, maxVertical: 0.40 }
     },
     field: {                      // FIELD-VIEW and growth-stage cues (whole field region, not one plant)
       textureGrad: 0.15,          // gradient magnitude counted as "textured"
@@ -87,9 +92,11 @@
       mustardSparse: { hue: [38, 62], satMin: 0.40, liftRadius: 3, minLift: 0.04, maxSpeckArea: 40, grid: 4,
         minDensity: 25, fullDensity: 75, minSpread: 0.70, speckHue: [53.5, 58.0],
         maxParallel: 0.15, maxBigYellow: 0.02, minPlantCover: 0.50 },
-      wheatRipeField: { minGoldenCover: 0.45, maxPetalCover: 0.03, minHeadDensity: 10, minCoherence: 0.40 },   // v0.3: coherence was 0.30 (golden stubble passed)
+      wheatRipeField: { minGoldenCover: 0.45, maxPetalCover: 0.03, minHeadDensity: 10, minCoherence: 0.40,   // v0.3: coherence was 0.30 (golden stubble passed)
+        uprightMinHeads: 6, uprightMinVertical: 0.55 },   // v0.8: OR standing (upright) golden stalks with some heads
+      // v0.8 GREEN CEREAL CANOPY: upright, parallel green blades (before the ears ripen)
+      wheatVegetative: { enabled: true, minGreenCover: 0.30, minParallel: 0.40, minVertical: 0.60, maxPetalCover: 0.03 },
       // Stages below are MEASURED but switched off until real photos give thresholds (see calibration report).
-      wheatVegetative: { enabled: false, minGreenCover: 0.5, maxBroadLeaf: 0.35, minCoherence: 0.35 },
       mustardVegetative: { enabled: false, minGreenCover: 0.5, minBroadLeaf: 0.55, maxCoherence: 0.30 },
       mustardMature: { enabled: false, minBrownCover: 0.35, maxCoherence: 0.25, maxGoldenCover: 0.35 }
     },
@@ -539,6 +546,13 @@
       return { check: "7-context", reason: "Yellow with no leaves or stems around it – an object, not flowers" };
     return null;
   }
+  /* v0.8: the first failed WHEAT identity check, or null. */
+  function wheatGate(m, cfg) {
+    const st = cfg.wheat.stubble;
+    if (m.goldenCover >= st.minGolden && m.verticalIndex <= st.maxVertical)
+      return { check: "W1-stubble", reason: `Golden straw lying flat or in cut rows (vertical index ${m.verticalIndex.toFixed(2)}) – looks harvested (stubble), not a standing crop` };
+    return null;
+  }
 
   /* ------------------------------------------------------------------ */
   /* Crop registry: each crop has growth-stage rules. A crop's score is  */
@@ -551,7 +565,13 @@
       label: "Likely mustard",
       gate: mustardGate,       // v0.6: every identity check must pass
       stages: [
-        { id: "flowers_closeup", name: "flowering – flower clusters", evaluate: (ctx, cfg, sh) => mustardCloseup(ctx, cfg.mustard, sh) },
+        { id: "flowers_closeup", name: "flowering – flower clusters", evaluate(ctx, cfg, sh, m) {
+            const r = mustardCloseup(ctx, cfg.mustard, sh), g = cfg.mustard.grassVeto;
+            if (r.score > g.cap && m.parallelIndex >= g.minParallel && r.evidence.clusterSat < g.maxClusterSat)
+              Object.assign(r, { score: g.cap, boxes: [],
+                reason: `Dull yellow-green clusters in an upright grass canopy (parallel index ${m.parallelIndex.toFixed(2)}) – sunlit wheat / barley ears, not mustard petals` });
+            return r;
+          } },
         { id: "flowers_field", name: "flowering – yellow flower carpet", evaluate(ctx, cfg, sh, m) {
             const c = cfg.field.mustardFlowerField;
             if (m.petalCover < c.minPetalCover) return { score: 0.4 * soft(m.petalCover, c.minPetalCover), reason: "" };
@@ -590,6 +610,7 @@
     },
     wheat: {
       label: "Likely wheat",
+      gate: wheatGate,         // v0.8: stubble check
       stages: [
         { id: "heads_closeup", name: "grain heads (shape + spikelets)", evaluate(ctx, cfg, sh, m) {
             const r = wheatCloseup(ctx, cfg.wheat, sh), v = cfg.wheat.leafVeto;
@@ -601,15 +622,18 @@
         { id: "ripe_field", name: "ripe – golden head texture", evaluate(ctx, cfg, sh, m) {
             const c = cfg.field.wheatRipeField;
             if (m.goldenCover < c.minGoldenCover || m.petalCover > c.maxPetalCover) return { score: 0.3 * soft(m.goldenCover, c.minGoldenCover), reason: "" };
-            const dens = m.headDensity >= c.minHeadDensity, coh = m.coherence >= c.minCoherence;
-            return { score: dens && coh ? 0.62 + 0.2 * soft(m.headDensity - c.minHeadDensity, 15) : 0.45,
-              reason: dens && coh ? `Golden field with dense grain-head texture (${pct(m.goldenCover)} golden; barley looks alike)`
+            const good = (m.headDensity >= c.minHeadDensity && m.coherence >= c.minCoherence)
+              || (m.headDensity >= c.uprightMinHeads && m.verticalIndex >= c.uprightMinVertical);
+            return { score: good ? 0.62 + 0.2 * soft(m.headDensity - c.minHeadDensity, 15) : 0.45,
+              reason: good ? `Golden field with dense grain-head texture (${pct(m.goldenCover)} golden; barley looks alike)`
                 : "Golden field, but grain-head texture not clear – move closer" };
           } },
-        { id: "vegetative", name: "green, before heading", cfgKey: "wheatVegetative", evaluate(ctx, cfg, sh, m) {
+        { id: "vegetative", name: "green – upright cereal blades", cfgKey: "wheatVegetative", evaluate(ctx, cfg, sh, m) {
             const c = cfg.field.wheatVegetative;
-            const ok = m.greenCover >= c.minGreenCover && m.broadLeaf <= c.maxBroadLeaf && m.coherence >= c.minCoherence;
-            return { score: ok ? 0.62 : 0, reason: ok ? "Narrow, parallel grass-like blades (wheat-like)" : "" };
+            const ok = m.greenCover >= c.minGreenCover && m.parallelIndex >= c.minParallel
+              && m.verticalIndex >= c.minVertical && m.petalCover < c.maxPetalCover;
+            return { score: ok ? 0.62 : 0,
+              reason: ok ? `Upright, parallel green blades (parallel index ${m.parallelIndex.toFixed(2)}) – green wheat-like cereal; barley / oats look alike` : "" };
           } }
       ]
     },

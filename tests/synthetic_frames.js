@@ -52,8 +52,8 @@ function foliage(seed, base = [55, 95, 40], leaf = [95, 150, 60]) {
 }
 
 const scenes = {
-  mustard(seed = 1) {
-    const R = rng(seed + 100), f = foliage(seed);
+  mustard(seed = 1) {             // v0.8: flower clusters over broad leaves (real mustard is a broad-leaf plant)
+    const R = rng(seed + 100), f = scenes.broadLeaves(seed);
     for (let c = 0; c < 12; c++) {
       const cx = 15 + R() * 194, cy = 15 + R() * 194;
       for (let p = 0; p < 6; p++) f.disc(cx + (R() - 0.5) * 14, cy + (R() - 0.5) * 14, 2 + (R() * 2 | 0), [245, 215 + R() * 15, 25 + R() * 20]);
@@ -125,8 +125,8 @@ const scenes = {
     f.disc(112, 112, 22, [235, 205, 35]);
     return f;
   },
-  marigold(seed = 16) {           // orange-yellow pompoms
-    const R = rng(seed + 1600), f = foliage(seed);
+  marigold(seed = 16) {           // orange-yellow pompoms (v0.8: on broad dicot leaves, like the real plant)
+    const R = rng(seed + 1600), f = scenes.broadLeaves(seed);
     for (let k = 0; k < 10; k++) {
       const cx = 20 + R() * 184, cy = 20 + R() * 184;
       for (let p = 0; p < 40; p++) f.disc(cx + (R() - 0.5) * 18, cy + (R() - 0.5) * 18, 2, [245, 135 + R() * 30, 15]);
@@ -168,9 +168,30 @@ const scenes = {
     const R = rng(seed + 2200), f = scenes.broadLeaves(seed);
     for (let k = 0; k < 2; k++) f.head(30 + R() * 164, 30 + R() * 164, -Math.PI / 2 + (R() - 0.5) * 0.8, 55, 11, [150, 195, 95], R);
     return f;
+  },  // ---- v0.8 wheat identity ----
+  stubbleField(seed = 23) {       // harvested field: golden straw lying flat / cut rows running across the view
+    const R = rng(seed + 2300), f = new Frame().fill(() => { const n = (R() - 0.5) * 30; return [175 + n, 145 + n, 80 + n * 0.6]; });
+    for (let k = 0; k < 900; k++) {
+      const x = R() * 224, y = R() * 224, L = 7 + R() * 9, a = (R() - 0.5) * 0.5;
+      f.line(x, y, x + Math.cos(a) * L, y + Math.sin(a) * L, 2, [225, 195 + R() * 15, 125]);
+    }
+    return f;
   },
-  mixed(seed = 9) {
-    const R = rng(seed + 900), f = scenes.mustard(seed);
+  dullEars(seed = 24) {           // sunlit yellow-green ears among upright grass blades (NOT mustard petals)
+    const R = rng(seed + 2400), f = foliage(seed);
+    for (let c = 0; c < 12; c++) {
+      const cx = 15 + R() * 194, cy = 15 + R() * 194;
+      for (let p = 0; p < 6; p++) f.disc(cx + (R() - 0.5) * 14, cy + (R() - 0.5) * 14, 2 + (R() * 2 | 0), [215, 222, 105]);
+    }
+    return f;
+  },
+
+  mixed(seed = 9) {               // mustard flowers AND wheat ears in a grass canopy (intercropped edge)
+    const Rm = rng(seed + 100), R = rng(seed + 900), f = foliage(seed);
+    for (let c = 0; c < 12; c++) {
+      const cx = 15 + Rm() * 194, cy = 15 + Rm() * 194;
+      for (let p = 0; p < 6; p++) f.disc(cx + (Rm() - 0.5) * 14, cy + (Rm() - 0.5) * 14, 2 + (Rm() * 2 | 0), [245, 215 + Rm() * 15, 25 + Rm() * 20]);
+    }
     for (let k = 0; k < 4; k++) f.head(30 + R() * 164, 30 + R() * 164, -Math.PI / 2 + (R() - 0.5) * 0.6, 55, 11, [150, 195, 95], R);
     return f;
   }
