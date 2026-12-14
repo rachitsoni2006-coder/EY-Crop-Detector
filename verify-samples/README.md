@@ -7,6 +7,7 @@
 | `new-commons-2026-12-09/` | Every mustard type, plus 12 kinds of yellow look-alike (details below). Two thirds were used to tune v0.7 | 320 |
 | `field-video-2026-12-10/` | One frame per second (28–77 s) of your real field video: the guide-box crop only. Early-bloom mustard | 50 |
 | `new-commons-wheat-2026-12-12/` | Wheat of every stage and type, plus 10 kinds of wheat look-alike (details below). Two thirds were used to tune v0.8 | 159 |
+| `new-commons-stages-2026-12-14/` | Fresh stage-by-stage test, never used for tuning: wheat (bread, spelt, einkorn) and mustard (rapeseed, Indian, field, red, wild) from new seedling to ripe / pods. Sources in `SOURCES.csv`; results in `VULNERABILITIES.md` §1b | 124 |
 
 The folder names give the right answer:
 
@@ -66,6 +67,7 @@ The files `baseline_results_v0.8.csv` (and the older `…v0.7.csv`, `…v0.6.1.c
 | `new-commons-2026-12-09/` (320) | 175 / 68 / 77 | 200 / 69 / 51 | 200 / 68 / 52 |
 | `field-video-2026-12-10/` (50) | 0 / 44 / 6 | **42 / 7 / 1** | 42 / 7 / 1 |
 | `new-commons-wheat-2026-12-12/` (159) | – | 79 / 45 / 35 | 79 / 43 / 37 |
+| `new-commons-stages-2026-12-14/` (124) | – | – | 37 / 81 / 6 |
 
 In the wheat set, v0.8 finds more wheat (14 → 17 of 62 correct, 3 → 2 wrong) and rejects more stubble, but calls more
 barley, rye and oats wheat. See `WHEAT_CHECKS.md`.

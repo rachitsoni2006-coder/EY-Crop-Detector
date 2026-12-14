@@ -1,0 +1,125 @@
+file,crop,stage,type,field_result,box_result,reason
+mustard/1_new_seedling/rapeseed-01.jpg,mustard,1_new_seedling,rapeseed,mustard,uncertain,"Many small lemon-yellow flowers spread over broad leaves (early bloom, 205 per 10k px)"
+mustard/1_new_seedling/rapeseed-02.jpg,mustard,1_new_seedling,rapeseed,wheat,uncertain,Golden field with dense grain-head texture (58% golden; barley looks alike)
+mustard/1_new_seedling/rapeseed-03.jpg,mustard,1_new_seedling,rapeseed,uncertain,wheat,"Move closer and point at a flower or grain head (golden field, but grain-head texture not clear – move closer)"
+mustard/1_new_seedling/rapeseed-04.jpg,mustard,1_new_seedling,rapeseed,uncertain,uncertain,"Move closer and point at a flower or grain head (golden field, but grain-head texture not clear – move closer)"
+mustard/1_new_seedling/rapeseed-05.jpg,mustard,1_new_seedling,rapeseed,uncertain,uncertain,"Move closer and point at a flower or grain head (flowers are orange-yellow (82% orange) – marigold / safflower-like, mustard is lemon-yellow)"
+mustard/1_new_seedling/rapeseed-06.jpg,mustard,1_new_seedling,rapeseed,wheat,uncertain,Elongated grain heads visible (3)
+mustard/1_new_seedling/rapeseed-07.jpg,mustard,1_new_seedling,rapeseed,uncertain,mustard,"Move closer and point at a flower or grain head (large yellow area, but too flat / pale for flowers)"
+mustard/1_new_seedling/rapeseed-08.jpg,mustard,1_new_seedling,rapeseed,uncertain,uncertain,Both wheat and mustard cues – mixed or unclear scene
+mustard/1_new_seedling/rapeseed-09.jpg,mustard,1_new_seedling,rapeseed,mustard,uncertain,"Many small lemon-yellow flowers spread over broad leaves (early bloom, 90 per 10k px)"
+mustard/1_new_seedling/rapeseed-10.jpg,mustard,1_new_seedling,rapeseed,uncertain,uncertain,"Move closer and point at a flower or grain head (elongated shapes, but no repeated grain structure)"
+mustard/1_new_seedling/rapeseed-11.jpg,mustard,1_new_seedling,rapeseed,mustard,mustard,"Many small lemon-yellow flowers spread over broad leaves (early bloom, 301 per 10k px)"
+mustard/1_new_seedling/red-mustard-01.jpg,mustard,1_new_seedling,red-mustard,uncertain,uncertain,"Move closer and point at a flower or grain head (elongated shapes, but no repeated grain structure)"
+mustard/2_half_leafy/rapeseed-01.jpg,mustard,2_half_leafy,rapeseed,uncertain,uncertain,"Move closer and point at a flower or grain head (golden field, but grain-head texture not clear – move closer)"
+mustard/2_half_leafy/rapeseed-02.jpg,mustard,2_half_leafy,rapeseed,uncertain,wheat,"Move closer and point at a flower or grain head (elongated shapes, but among broad leaves (parallel index 0.17) – stems, pods or wires, not wheat ears)"
+mustard/2_half_leafy/rapeseed-03.jpg,mustard,2_half_leafy,rapeseed,uncertain,uncertain,Move closer and point at a flower or grain head (elongated grain head visible (1))
+mustard/3_before_full_buds/rapeseed-01.jpg,mustard,3_before_full_buds,rapeseed,uncertain,uncertain,"Move closer and point at a flower or grain head (large yellow area, but too flat / pale for flowers)"
+mustard/3_before_full_buds/rapeseed-02.jpg,mustard,3_before_full_buds,rapeseed,uncertain,uncertain,"Move closer and point at a flower or grain head (large yellow area, but too flat / pale for flowers)"
+mustard/3_before_full_buds/rapeseed-03.jpg,mustard,3_before_full_buds,rapeseed,mustard,uncertain,Yellow flower carpet over 66% of the view
+mustard/3_before_full_buds/rapeseed-04.jpg,mustard,3_before_full_buds,rapeseed,uncertain,uncertain,Move closer and point at a flower or grain head (one large smooth yellow head – not small mustard flowers)
+mustard/3_before_full_buds/rapeseed-05.jpg,mustard,3_before_full_buds,rapeseed,mustard,uncertain,Yellow flower carpet over 35% of the view
+mustard/3_before_full_buds/rapeseed-06.jpg,mustard,3_before_full_buds,rapeseed,uncertain,uncertain,"Move closer and point at a flower or grain head (large yellow area, but too flat / pale for flowers)"
+mustard/4_full_bloom/field-mustard-rapa-01.jpg,mustard,4_full_bloom,field-mustard-rapa,mustard,mustard,Yellow flower clusters visible (27)
+mustard/4_full_bloom/field-mustard-rapa-02.jpg,mustard,4_full_bloom,field-mustard-rapa,mustard,mustard,Yellow flower clusters visible (66)
+mustard/4_full_bloom/indian-mustard-01.jpg,mustard,4_full_bloom,indian-mustard,uncertain,mustard,"Move closer and point at a flower or grain head (large yellow area, but too flat / pale for flowers)"
+mustard/4_full_bloom/indian-mustard-02.jpg,mustard,4_full_bloom,indian-mustard,mustard,uncertain,Yellow flower clusters visible (71)
+mustard/4_full_bloom/indian-mustard-03.jpg,mustard,4_full_bloom,indian-mustard,uncertain,uncertain,"Move closer and point at a flower or grain head (large yellow area, but too flat / pale for flowers)"
+mustard/4_full_bloom/mustard-01.jpg,mustard,4_full_bloom,mustard,uncertain,uncertain,"Move closer and point at a flower or grain head (small yellow flowers among leaves, but the colour is not mustard's lemon-yellow)"
+mustard/4_full_bloom/mustard-02.jpg,mustard,4_full_bloom,mustard,uncertain,uncertain,"Move closer and point at a flower or grain head (some yellow, but not enough separate flower clusters)"
+mustard/4_full_bloom/mustard-03.jpg,mustard,4_full_bloom,mustard,uncertain,uncertain,"Move closer and point at a flower or grain head (yellow-green clusters, but too dull / not standing out for flowers (wheat or barley ears?))"
+mustard/4_full_bloom/rapeseed-01.jpg,mustard,4_full_bloom,rapeseed,sunflower,sunflower,Large yellow flowers with dark centre discs (5)
+mustard/4_full_bloom/rapeseed-02.jpg,mustard,4_full_bloom,rapeseed,uncertain,uncertain,"Move closer and point at a flower or grain head (flowers are golden / orange (hue 48°) – marigold / sunflower / niger-like, mustard is lemon-yellow (~58°))"
+mustard/4_full_bloom/rapeseed-03.jpg,mustard,4_full_bloom,rapeseed,mustard,uncertain,Yellow flower carpet over 56% of the view
+mustard/4_full_bloom/rapeseed-04.jpg,mustard,4_full_bloom,rapeseed,uncertain,uncertain,"Move closer and point at a flower or grain head (yellow patches, but not an even flower carpet (weeds / scattered flowers?))"
+mustard/4_full_bloom/rapeseed-05.jpg,mustard,4_full_bloom,rapeseed,mustard,uncertain,Yellow flower clusters visible (4)
+mustard/4_full_bloom/rapeseed-06.jpg,mustard,4_full_bloom,rapeseed,uncertain,uncertain,"Move closer and point at a flower or grain head (some yellow, but not enough separate flower clusters)"
+mustard/4_full_bloom/rapeseed-07.jpg,mustard,4_full_bloom,rapeseed,mustard,mustard,Yellow flower clusters visible (16)
+mustard/4_full_bloom/rapeseed-08.jpg,mustard,4_full_bloom,rapeseed,uncertain,mustard,Move closer and point at a flower or grain head (one large smooth yellow head – not small mustard flowers)
+mustard/4_full_bloom/rapeseed-09.jpg,mustard,4_full_bloom,rapeseed,uncertain,uncertain,"Move closer and point at a flower or grain head (flowers are golden / orange (hue 46°) – marigold / sunflower / niger-like, mustard is lemon-yellow (~58°))"
+mustard/4_full_bloom/rapeseed-10.jpg,mustard,4_full_bloom,rapeseed,mustard,mustard,Yellow flower clusters visible (37)
+mustard/4_full_bloom/rapeseed-11.jpg,mustard,4_full_bloom,rapeseed,uncertain,uncertain,"Move closer and point at a flower or grain head (some yellow, but not enough separate flower clusters)"
+mustard/4_full_bloom/rapeseed-12.jpg,mustard,4_full_bloom,rapeseed,uncertain,uncertain,Nothing to measure – point at the crop
+mustard/4_full_bloom/rapeseed-13.jpg,mustard,4_full_bloom,rapeseed,mustard,mustard,Yellow flower carpet over 80% of the view
+mustard/4_full_bloom/rapeseed-14.jpg,mustard,4_full_bloom,rapeseed,mustard,mustard,Yellow flower clusters visible (21)
+mustard/4_full_bloom/rapeseed-15.jpg,mustard,4_full_bloom,rapeseed,mustard,mustard,Yellow flower carpet over 35% of the view
+mustard/4_full_bloom/rapeseed-16.jpg,mustard,4_full_bloom,rapeseed,mustard,mustard,Yellow flower clusters visible (27)
+mustard/4_full_bloom/rapeseed-17.jpg,mustard,4_full_bloom,rapeseed,mustard,mustard,Yellow flower clusters visible (16)
+mustard/4_full_bloom/rapeseed-18.jpg,mustard,4_full_bloom,rapeseed,uncertain,uncertain,"Move closer and point at a flower or grain head (flowers are golden / orange (hue 48°) – marigold / sunflower / niger-like, mustard is lemon-yellow (~58°))"
+mustard/4_full_bloom/rapeseed-19.jpg,mustard,4_full_bloom,rapeseed,mustard,uncertain,Yellow flower carpet over 35% of the view
+mustard/4_full_bloom/rapeseed-20.jpg,mustard,4_full_bloom,rapeseed,mustard,mustard,Yellow flower clusters visible (44)
+mustard/4_full_bloom/rapeseed-21.jpg,mustard,4_full_bloom,rapeseed,mustard,mustard,Yellow flower clusters visible (7)
+mustard/4_full_bloom/rapeseed-22.jpg,mustard,4_full_bloom,rapeseed,mustard,mustard,Yellow flower clusters visible (28)
+mustard/4_full_bloom/rapeseed-23.jpg,mustard,4_full_bloom,rapeseed,mustard,mustard,Yellow flower clusters visible (6)
+mustard/4_full_bloom/rapeseed-24.jpg,mustard,4_full_bloom,rapeseed,mustard,mustard,Yellow flower carpet over 44% of the view
+mustard/4_full_bloom/rapeseed-25.jpg,mustard,4_full_bloom,rapeseed,mustard,mustard,Yellow flower clusters visible (11)
+mustard/4_full_bloom/rapeseed-single-plant-01.jpg,mustard,4_full_bloom,rapeseed-single-plant,uncertain,uncertain,"Move closer and point at a flower or grain head (some yellow, but not enough separate flower clusters)"
+mustard/4_full_bloom/rapeseed-single-plant-02.jpg,mustard,4_full_bloom,rapeseed-single-plant,uncertain,mustard,Move closer and point at a flower or grain head (elongated grain head visible (1))
+mustard/4_full_bloom/rapeseed-single-plant-03.jpg,mustard,4_full_bloom,rapeseed-single-plant,uncertain,uncertain,"Move closer and point at a flower or grain head (elongated shapes, but no repeated grain structure)"
+mustard/4_full_bloom/rapeseed-single-plant-04.jpg,mustard,4_full_bloom,rapeseed-single-plant,uncertain,mustard,"Move closer and point at a flower or grain head (small yellow flowers among leaves, but the colour is not mustard's lemon-yellow)"
+mustard/4_full_bloom/wild-mustard-01.jpg,mustard,4_full_bloom,wild-mustard,uncertain,uncertain,Blurred – hold steady and let the camera focus
+mustard/4_full_bloom/wild-mustard-02.jpg,mustard,4_full_bloom,wild-mustard,uncertain,uncertain,"Move closer and point at a flower or grain head (large yellow area, but too flat / pale for flowers)"
+mustard/5_pods/field-mustard-pods-01.jpg,mustard,5_pods,field-mustard-pods,mustard,wheat,Yellow flower clusters visible (6)
+mustard/5_pods/indian-mustard-dry-01.jpg,mustard,5_pods,indian-mustard-dry,wheat,wheat,Golden field with dense grain-head texture (96% golden; barley looks alike)
+mustard/5_pods/rapeseed-dry-pods-01.jpg,mustard,5_pods,rapeseed-dry-pods,uncertain,uncertain,"Move closer and point at a flower or grain head (elongated shapes, but no repeated grain structure)"
+mustard/5_pods/rapeseed-dry-pods-02.jpg,mustard,5_pods,rapeseed-dry-pods,wheat,uncertain,Elongated grain head visible (1)
+mustard/5_pods/rapeseed-green-pods-01.jpg,mustard,5_pods,rapeseed-green-pods,uncertain,uncertain,"Move closer and point at a flower or grain head (small yellow flowers among leaves, but the colour is not mustard's lemon-yellow)"
+mustard/5_pods/rapeseed-green-pods-02.jpg,mustard,5_pods,rapeseed-green-pods,uncertain,uncertain,"Move closer and point at a flower or grain head (elongated shapes, but no repeated grain structure)"
+wheat/1_new_seedling/bread-01.jpg,wheat,1_new_seedling,bread,uncertain,wheat,"Move closer and point at a flower or grain head (flowers are orange-yellow (80% orange) – marigold / safflower-like, mustard is lemon-yellow)"
+wheat/1_new_seedling/bread-02.jpg,wheat,1_new_seedling,bread,uncertain,uncertain,"Move closer and point at a flower or grain head (golden field, but grain-head texture not clear – move closer)"
+wheat/1_new_seedling/bread-03.jpg,wheat,1_new_seedling,bread,uncertain,uncertain,"Move closer and point at a flower or grain head (flowers are orange-yellow (70% orange) – marigold / safflower-like, mustard is lemon-yellow)"
+wheat/1_new_seedling/bread-04.jpg,wheat,1_new_seedling,bread,uncertain,wheat,"Move closer and point at a flower or grain head (flowers are orange-yellow (88% orange) – marigold / safflower-like, mustard is lemon-yellow)"
+wheat/2_half_tillering/bread-01.jpg,wheat,2_half_tillering,bread,uncertain,uncertain,"Move closer and point at a flower or grain head (yellow with no leaves or stems around it – an object, not flowers)"
+wheat/2_half_tillering/bread-02.jpg,wheat,2_half_tillering,bread,uncertain,uncertain,"Move closer and point at a flower or grain head (some yellow, but not enough separate flower clusters)"
+wheat/2_half_tillering/bread-03.jpg,wheat,2_half_tillering,bread,uncertain,uncertain,"Move closer and point at a flower or grain head (elongated shapes, but no repeated grain structure)"
+wheat/2_half_tillering/bread-04.jpg,wheat,2_half_tillering,bread,uncertain,uncertain,"Move closer and point at a flower or grain head (elongated shapes, but no repeated grain structure)"
+wheat/2_half_tillering/bread-05.jpg,wheat,2_half_tillering,bread,uncertain,wheat,Move closer and point at a flower or grain head (elongated grain head visible (1))
+wheat/2_half_tillering/bread-06.jpg,wheat,2_half_tillering,bread,uncertain,uncertain,"Move closer and point at a flower or grain head (elongated shapes, but no repeated grain structure)"
+wheat/2_half_tillering/bread-07.jpg,wheat,2_half_tillering,bread,uncertain,wheat,"Move closer and point at a flower or grain head (some yellow, but not enough separate flower clusters)"
+wheat/2_half_tillering/bread-08.jpg,wheat,2_half_tillering,bread,uncertain,uncertain,"Move closer and point at a flower or grain head (elongated shapes, but no repeated grain structure)"
+wheat/2_half_tillering/bread-09.jpg,wheat,2_half_tillering,bread,wheat,uncertain,Elongated grain head visible (1)
+wheat/2_half_tillering/bread-10.jpg,wheat,2_half_tillering,bread,uncertain,uncertain,"Move closer and point at a flower or grain head (yellow-green clusters, but too dull / not standing out for flowers (wheat or barley ears?))"
+wheat/2_half_tillering/bread-11.jpg,wheat,2_half_tillering,bread,uncertain,uncertain,"Move closer and point at a flower or grain head (elongated shapes, but no repeated grain structure)"
+wheat/2_half_tillering/bread-12.jpg,wheat,2_half_tillering,bread,uncertain,uncertain,Nothing to measure – point at the crop
+wheat/2_half_tillering/bread-13.jpg,wheat,2_half_tillering,bread,uncertain,uncertain,"Move closer and point at a flower or grain head (large yellow area, but too flat / pale for flowers)"
+wheat/2_half_tillering/bread-14.jpg,wheat,2_half_tillering,bread,uncertain,uncertain,"Move closer and point at a flower or grain head (some yellow, but not enough separate flower clusters)"
+wheat/2_half_tillering/bread-15.jpg,wheat,2_half_tillering,bread,mustard,uncertain,"Many small lemon-yellow flowers spread over broad leaves (early bloom, 292 per 10k px)"
+wheat/2_half_tillering/bread-16.jpg,wheat,2_half_tillering,bread,uncertain,uncertain,Move closer and point at a flower or grain head (elongated grain head visible (1))
+wheat/2_half_tillering/bread-17.jpg,wheat,2_half_tillering,bread,uncertain,uncertain,"Move closer and point at a flower or grain head (elongated shapes, but no repeated grain structure)"
+wheat/3_before_full_green_ears/bread-01.jpg,wheat,3_before_full_green_ears,bread,uncertain,uncertain,"Move closer and point at a flower or grain head (elongated shapes, but no repeated grain structure)"
+wheat/3_before_full_green_ears/bread-02.jpg,wheat,3_before_full_green_ears,bread,uncertain,uncertain,"Move closer and point at a flower or grain head (elongated shapes, but no repeated grain structure)"
+wheat/3_before_full_green_ears/bread-03.jpg,wheat,3_before_full_green_ears,bread,uncertain,wheat,"Move closer and point at a flower or grain head (elongated shapes, but no repeated grain structure)"
+wheat/3_before_full_green_ears/bread-04.jpg,wheat,3_before_full_green_ears,bread,uncertain,wheat,"Move closer and point at a flower or grain head (elongated shapes, but no repeated grain structure)"
+wheat/3_before_full_green_ears/bread-05.jpg,wheat,3_before_full_green_ears,bread,wheat,wheat,Elongated grain heads visible (2)
+wheat/3_before_full_green_ears/bread-06.jpg,wheat,3_before_full_green_ears,bread,uncertain,uncertain,Move closer and point at a flower or grain head (elongated grain head visible (1))
+wheat/3_before_full_green_ears/bread-07.jpg,wheat,3_before_full_green_ears,bread,uncertain,uncertain,"Move closer and point at a flower or grain head (yellow-green clusters, but too dull / not standing out for flowers (wheat or barley ears?))"
+wheat/3_before_full_green_ears/bread-08.jpg,wheat,3_before_full_green_ears,bread,uncertain,uncertain,"Move closer and point at a flower or grain head (elongated shapes, but no repeated grain structure)"
+wheat/3_before_full_green_ears/bread-09.jpg,wheat,3_before_full_green_ears,bread,uncertain,uncertain,"Move closer and point at a flower or grain head (elongated shapes, but no repeated grain structure)"
+wheat/3_before_full_green_ears/einkorn-01.jpg,wheat,3_before_full_green_ears,einkorn,uncertain,uncertain,"Move closer and point at a flower or grain head (yellow-green clusters, but too dull / not standing out for flowers (wheat or barley ears?))"
+wheat/3_before_full_green_ears/einkorn-02.jpg,wheat,3_before_full_green_ears,einkorn,wheat,wheat,Elongated grain heads visible (4)
+wheat/3_before_full_green_ears/einkorn-03.jpg,wheat,3_before_full_green_ears,einkorn,wheat,wheat,Elongated grain heads visible (6)
+wheat/3_before_full_green_ears/einkorn-04.jpg,wheat,3_before_full_green_ears,einkorn,wheat,wheat,Elongated grain heads visible (2)
+wheat/3_before_full_green_ears/spelt-01.jpg,wheat,3_before_full_green_ears,spelt,uncertain,uncertain,"Move closer and point at a flower or grain head (some yellow, but not enough separate flower clusters)"
+wheat/3_before_full_green_ears/spelt-02.jpg,wheat,3_before_full_green_ears,spelt,uncertain,uncertain,Blurred – hold steady and let the camera focus
+wheat/3_before_full_green_ears/spelt-03.jpg,wheat,3_before_full_green_ears,spelt,uncertain,uncertain,"Move closer and point at a flower or grain head (elongated shapes, but no repeated grain structure)"
+wheat/4_full_ripe/bread-01.jpg,wheat,4_full_ripe,bread,uncertain,uncertain,"Move closer and point at a flower or grain head (yellow-green clusters, but too dull / not standing out for flowers (wheat or barley ears?))"
+wheat/4_full_ripe/bread-02.jpg,wheat,4_full_ripe,bread,wheat,uncertain,Golden field with dense grain-head texture (71% golden; barley looks alike)
+wheat/4_full_ripe/bread-03.jpg,wheat,4_full_ripe,bread,uncertain,uncertain,"Move closer and point at a flower or grain head (golden straw lying flat or in cut rows (vertical index 0.38) – looks harvested (stubble), not a standing crop)"
+wheat/4_full_ripe/bread-04.jpg,wheat,4_full_ripe,bread,uncertain,sunflower,"Move closer and point at a flower or grain head (yellow-green clusters, but too dull / not standing out for flowers (wheat or barley ears?))"
+wheat/4_full_ripe/bread-05.jpg,wheat,4_full_ripe,bread,uncertain,uncertain,"Move closer and point at a flower or grain head (golden field, but grain-head texture not clear – move closer)"
+wheat/4_full_ripe/bread-06.jpg,wheat,4_full_ripe,bread,uncertain,uncertain,"Move closer and point at a flower or grain head (golden straw lying flat or in cut rows (vertical index 0.22) – looks harvested (stubble), not a standing crop)"
+wheat/4_full_ripe/bread-07.jpg,wheat,4_full_ripe,bread,wheat,wheat,Golden field with dense grain-head texture (51% golden; barley looks alike)
+wheat/4_full_ripe/bread-08.jpg,wheat,4_full_ripe,bread,uncertain,wheat,"Move closer and point at a flower or grain head (golden field, but grain-head texture not clear – move closer)"
+wheat/4_full_ripe/bread-09.jpg,wheat,4_full_ripe,bread,uncertain,sunflower,Move closer and point at a flower or grain head (elongated grain head visible (1))
+wheat/4_full_ripe/einkorn-01.jpg,wheat,4_full_ripe,einkorn,uncertain,uncertain,Little plant material in the box – point at the crop
+wheat/4_full_ripe/einkorn-02.jpg,wheat,4_full_ripe,einkorn,uncertain,uncertain,Little plant material in the box – point at the crop
+wheat/4_full_ripe/einkorn-03.jpg,wheat,4_full_ripe,einkorn,uncertain,wheat,"Move closer and point at a flower or grain head (flowers are golden / orange (hue 45°) – marigold / sunflower / niger-like, mustard is lemon-yellow (~58°))"
+wheat/4_full_ripe/einkorn-04.jpg,wheat,4_full_ripe,einkorn,wheat,wheat,Elongated grain heads visible (3)
+wheat/4_full_ripe/einkorn-05.jpg,wheat,4_full_ripe,einkorn,uncertain,uncertain,"Move closer and point at a flower or grain head (flowers are orange-yellow (61% orange) – marigold / safflower-like, mustard is lemon-yellow)"
+wheat/4_full_ripe/spelt-01.jpg,wheat,4_full_ripe,spelt,wheat,uncertain,Golden field with dense grain-head texture (99% golden; barley looks alike)
+wheat/4_full_ripe/spelt-02.jpg,wheat,4_full_ripe,spelt,wheat,wheat,Elongated grain heads visible (5)
+wheat/4_full_ripe/spelt-03.jpg,wheat,4_full_ripe,spelt,wheat,wheat,Golden field with dense grain-head texture (84% golden; barley looks alike)
+wheat/4_full_ripe/spelt-04.jpg,wheat,4_full_ripe,spelt,uncertain,uncertain,Little plant material in the box – point at the crop
+wheat/4_full_ripe/spelt-05.jpg,wheat,4_full_ripe,spelt,uncertain,uncertain,"Move closer and point at a flower or grain head (large yellow area, but too flat / pale for flowers)"
+wheat/4_full_ripe/spelt-06.jpg,wheat,4_full_ripe,spelt,uncertain,uncertain,Too bright / glare – shade the lens or change angle
+wheat/4_full_ripe/spelt-07.jpg,wheat,4_full_ripe,spelt,wheat,wheat,Golden field with dense grain-head texture (80% golden; barley looks alike)

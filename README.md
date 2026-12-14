@@ -24,6 +24,7 @@ analysed, and overwritten. Nothing is saved or uploaded.
 | `tests/js_bridge.js` | Runs the JS rules on raw frames for the Python parity test |
 | `MUSTARD_CHECKS.md` | v0.6: the mathematical model of the 8 mustard identity checks, and their results |
 | `WHEAT_CHECKS.md` | v0.8: the wheat checks (stubble, green cereal canopy, upright ripe stalks, grass check on mustard clusters) as formulas, and their results |
+| `VULNERABILITIES.md` | Where the detector fails: blind spots by plant part and stage, a stress test of light, angle, focus and framing, and the fixes in order of value |
 | `web/crop_rules.js` | **All classification logic.** Pure functions with no DOM. Runs in the browser and in Node. |
 | `web/live.js` | Capture UI only: camera, clip playback, clip scan and image batch, all feeding the same `analyzeFrame()` |
 | `web/dashboard_crop.js` | Adds a **Wheat vs mustard** card to the dashboard's photo result. It wraps the dashboard's `render()` and reuses its horizon, so only the field region is analysed. |
