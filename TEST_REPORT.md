@@ -1,4 +1,20 @@
-# Test report – wheat vs mustard detector, rules v0.7.0-provisional
+# Test report – wheat vs mustard detector, rules v0.8.0-provisional
+
+## v0.8 re-test (wheat of every stage + wheat look-alikes, 12 Dec 2026)
+
+| Area | Result |
+|---|---|
+| Wheat photos, 142 (green leaves, heading / green ears, ripe golden; bread wheat, durum, emmer, club) | **56 correct / 82 Uncertain / 4 wrong** (v0.7: 44 / 91 / 7) |
+| Wheat called mustard | 4 (v0.7: 7) |
+| Stubble and harvested fields, 28 | 7 wrong (v0.7: 12) |
+| Barley, rye, oats, wild oat, 65 | 25 wrong, nearly all "wheat" (v0.7: 18): these cereals look like wheat and the reason says so |
+| Mustard photos, 240 | 134 / 98 / 8 (v0.7: 134 / 99 / 7) |
+| Field video, 50 frames | 42 / 7 / 1, live replay mustard 86 %, wheat never (unchanged) |
+| Held out from tuning (162 photos + 25 video frames) | wheat 5 of 19 correct (v0.7: 6); mustard and look-alikes unchanged |
+| Synthetic tests | **58 / 58 pass** (new: stubble, dull ears among grass, upright green blades) |
+| Python = JS, same pixels | identical on 140 synthetic frames, 696 photos and 50 video frames |
+
+Details and formulas: `WHEAT_CHECKS.md`.
 
 ## v0.7 re-test (real field video + 537 photos, 11 Dec 2026)
 

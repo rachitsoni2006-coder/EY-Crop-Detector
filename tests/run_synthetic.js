@@ -27,8 +27,8 @@ const frameCases = [
   ["ripe golden wheat heads", scenes.wheatRipe(3), "wheat"],
   ["wheat in shade (x0.5)", variants.shade(scenes.wheatGreen(2)), "wheat"],
   ["ripe field, no measurable heads", scenes.ripeFieldFar(4), "none"],
-  ["young green plants", scenes.youngGreen(5), "none"],
-  ["distant wheat (tiny heads)", scenes.distantWheat(6), "none"],
+  ["upright green blades (green cereal, v0.8)", scenes.youngGreen(5), "wheat"],
+  ["distant wheat (tiny heads)", scenes.distantWheat(6), "wheat"],
   ["flat yellow object", scenes.yellowObject(8), "none"],
   ["mixed mustard + wheat", scenes.mixed(9), "none"],
   ["FIELD VIEW: flowering mustard carpet", scenes.mustardFieldView(10), "mustard"],
@@ -51,7 +51,10 @@ const frameCases = [
   ["EARLY BLOOM: same, in shade (x0.5)", variants.shade(scenes.sparseMustard(20)), ["mustard", "none"]],
   ["broad leaves, no flowers", scenes.broadLeaves(19), "none"],
   ["LOOK-ALIKE: orange specks over leaves", scenes.sparseOrange(21), "none"],
-  ["stems / pods among broad leaves", scenes.broadLeafStems(22), "none"]
+  ["stems / pods among broad leaves", scenes.broadLeafStems(22), "none"],
+  // v0.8 wheat
+  ["STUBBLE: golden straw lying flat", scenes.stubbleField(23), "none"],
+  ["dull yellow-green ears among grass", scenes.dullEars(24), ["none", "wheat"]]
 ];
 for (const [name, f, want] of frameCases) { const r = CR.analyzeFrame(f); check(name, r.vote, want, summary(r)); }
 
@@ -65,6 +68,9 @@ for (const [name, f, want] of [["daisy → check 3 (petals)", scenes.daisyFlower
 // v0.7: the right rule does the work
 { const r = CR.analyzeFrame(scenes.sparseMustard(20)); check("early bloom → flowers_sparse ≥ 0.6", r.crops.mustard.stages.flowers_sparse >= 0.6, true, summary(r) + " m=" + JSON.stringify(r.measurements)); }
 { const r = CR.analyzeFrame(scenes.broadLeafStems(22)); check("stems → broad-leaf veto", /among broad leaves/.test(r.crops.wheat.reason), true, summary(r) + " par=" + r.measurements.parallelIndex); }
+{ const r = CR.analyzeFrame(scenes.stubbleField(23)); check("stubble → check W1", r.crops.wheat.failedCheck, "W1-stubble", summary(r) + " vi=" + r.measurements.verticalIndex); }
+{ const r = CR.analyzeFrame(scenes.dullEars(24)); check("dull clusters among grass → grass check", /grass canopy/.test(r.crops.mustard.reason) && r.scores.mustard <= 0.35, true, summary(r) + " par=" + r.measurements.parallelIndex); }
+{ const r = CR.analyzeFrame(scenes.youngGreen(5)); check("upright green blades → green cereal stage", r.stage, "vegetative", summary(r)); }
 { const a = CR.analyzeFrame(scenes.wheatGreen(2)).measurements.parallelIndex, b = CR.analyzeFrame(scenes.broadLeaves(19)).measurements.parallelIndex;
   check("parallel index: grass > broad leaves", a > b, true, `wheat=${a} leaves=${b}`); }
 
@@ -81,13 +87,13 @@ function runSeq(name, frames, wants, dtMs = 200) {
   console.log(`${ok ? "PASS" : "FAIL"}  ${name}\n      got : ${got.join(" ")}\n      want: ${wants.join(" ")}`);
   return st;
 }
-const M = scenes.mustard(1), W = scenes.wheatGreen(2), E = scenes.emptyWall(7), B = variants.blurred(scenes.mustard(1)), Y = scenes.youngGreen(5);
+const M = scenes.mustard(1), W = scenes.wheatGreen(2), E = scenes.emptyWall(7), B = variants.blurred(scenes.mustard(1)), Y = scenes.broadLeaves(19);
 const U = "uncertain";
 runSeq("mustard settles, then camera moves away", [M, M, M, M, M, E, E, E], [U, U, U, "mustard", "mustard", "mustard", U, U]);
 runSeq("one blurred frame does not drop wheat", [W, W, W, W, B, W, W], [U, U, U, "wheat", "wheat", "wheat", "wheat"]);
 runSeq("transition mustard → wheat passes through uncertain", [M, M, M, M, W, W, W, W], [U, U, U, "mustard", U, U, U, "wheat"]);
 runSeq("shown label survives undecided frames (hold 3 of 5), then clears", [W, W, W, W, Y, Y, W, Y, Y], [U, U, U, "wheat", "wheat", "wheat", "wheat", U, U]);
-runSeq("young green plants never labelled",[Y, Y, Y, Y, Y, Y], [U, U, U, U, U, U]);
+runSeq("broad leaves without flowers never labelled", [Y, Y, Y, Y, Y, Y], [U, U, U, U, U, U]);
 runSeq("alternating cues stay uncertain", [M, W, M, W, M, W, M], [U, U, U, U, U, U, U]);
 // stale evidence: a 2 s gap clears the history
 {

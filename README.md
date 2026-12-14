@@ -5,8 +5,9 @@ Point the camera at the crop, or upload a field photo to the dashboard, and the 
 model files, no cloud, no API keys. Preview frames are read into one in-memory canvas,
 analysed, and overwritten. Nothing is saved or uploaded.
 
-> Status: **demo / provisional rules.** The thresholds are hand-set and checked on synthetic frames, 537 freely
-> licensed web photos and **one real field video** (v0.7). More field footage is needed before anyone relies on the
+> Status: **demo / provisional rules.** The thresholds are hand-set and checked on synthetic frames, 696 freely
+> licensed web photos and **one real field video** (v0.7). v0.8 adds the wheat checks
+> ([`WHEAT_CHECKS.md`](WHEAT_CHECKS.md)). More field footage is needed before anyone relies on the
 > output. A rule score is not a calibrated probability.
 >
 > **v0.6:** yellow alone no longer makes mustard. Eight mustard identity checks (dark sunflower disc, flower size,
@@ -22,6 +23,7 @@ analysed, and overwritten. Nothing is saved or uploaded.
 | `pydroid/` | Python port (`crop_rules.py`, `check_photos.py`, `live_camera.py`) for Pydroid 3 or any Python software |
 | `tests/js_bridge.js` | Runs the JS rules on raw frames for the Python parity test |
 | `MUSTARD_CHECKS.md` | v0.6: the mathematical model of the 8 mustard identity checks, and their results |
+| `WHEAT_CHECKS.md` | v0.8: the wheat checks (stubble, green cereal canopy, upright ripe stalks, grass check on mustard clusters) as formulas, and their results |
 | `web/crop_rules.js` | **All classification logic.** Pure functions with no DOM. Runs in the browser and in Node. |
 | `web/live.js` | Capture UI only: camera, clip playback, clip scan and image batch, all feeding the same `analyzeFrame()` |
 | `web/dashboard_crop.js` | Adds a **Wheat vs mustard** card to the dashboard's photo result. It wraps the dashboard's `render()` and reuses its horizon, so only the field region is analysed. |
@@ -91,8 +93,9 @@ Each crop has **growth-stage rules**. The crop's score is its best *enabled* sta
 | Mustard | leafy, no flowers | broad leaves (survive erosion), low orientation coherence | **measured, off** |
 | Mustard | mature pods | dark brown cover, tangled (low coherence) | **measured, off** |
 | Wheat | grain heads (shape + spikelets) | elongated heads with repeated spikelet structure | on |
-| Wheat | ripe – golden head texture | ≥ 45 % golden + ≥ 10 small upright heads per 10k px + coherence ≥ 0.3 | on |
-| Wheat | green, before heading | narrow parallel blades (high coherence, few broad leaves) | **measured, off** |
+| Wheat | ripe – golden head texture | ≥ 45 % golden + (≥ 10 small heads per 10k px + coherence ≥ 0.4, or ≥ 6 heads + upright stalks, v0.8) | on |
+| Wheat | green – upright cereal blades (v0.8) | ≥ 30 % green, parallel index ≥ 0.40, vertical index ≥ 0.60, no flowers | on |
+| Wheat | identity check W1 (v0.8) | golden ≥ 50 % with straw lying flat (vertical index ≤ 0.40) → stubble, capped | on |
 
 The stages marked "off" are still computed and shown, but they cannot produce a label. Green
 leaves and dry pods of the two crops are too easy to confuse to trust hand-set thresholds, so these
@@ -393,6 +396,33 @@ Uncertain almost all the time. The rules never voted mustard, and voted wheat on
 Still weak: buttercup, niger and sow thistle are often called mustard; mustard pods can look like wheat ears; leafy
 mustard with no flowers is Uncertain. Results files: `test-images_results_python_v0.7.csv`,
 `test-images-batch2_results_python_v0.7.csv`, `verify-samples/*/baseline_results_v0.7.csv`.
+
+### v0.8 (12 Dec 2026): wheat of every stage, and the cereals that look like it
+
+159 new Commons photos (62 wheat of every stage and type, 97 look-alikes: barley, oats, wild oat, rye, triticale,
+*gulli danda* (phalaris), darnel, paddy, sorghum, stubble) in `verify-samples/new-commons-wheat-2026-12-12/`.
+Formulas in [`WHEAT_CHECKS.md`](WHEAT_CHECKS.md):
+- **W1 stubble check**: golden straw lying flat (vertical index ≤ 0.40) is a harvested field, not a crop;
+- **W2 green cereal stage** (the old "green, before heading" stage, now on): upright, parallel green blades;
+- **W3** a ripe field also passes with sparser heads if the stalks stand upright;
+- **grass check on mustard clusters**: dull yellow clusters (saturation < 0.70) in a grass canopy are wheat ears.
+
+| Test (Python) | v0.7 | v0.8 |
+|---|---|---|
+| Wheat, 142 photos: correct / Uncertain / wrong | 44 / 91 / 7 | **56 / 82 / 4** |
+| Wheat called mustard | 7 | **4** |
+| Stubble / harvested fields: wrong answers (of 28) | 12 | **7** |
+| Barley, rye, oats, wild oat: wrong answers (of 65) | 18 | 25 |
+| Mustard, 240 photos | 134 / 99 / 7 | 134 / 98 / 8 |
+| Field video, 50 frames | 42 / 7 / 1 | 42 / 7 / 1 |
+| Held out from tuning: wheat / mustard / look-alikes wrong | 6 of 19 / 42 of 73 / 30 of 95 | 5 of 19 / 42 of 73 / 30 of 95 |
+| Synthetic tests | 53 / 53 | 58 / 58 |
+| Python = JS | – | identical on 140 synthetic frames and 746 photos / video frames |
+
+The gains come from the tuning photos; on the held-out third v0.8 is neither better nor worse. Wheat-like cereals
+(barley, rye, oats) cannot be separated from wheat by these rules, and the reason text says so. Results files:
+`test-images_results_python_v0.8.csv`, `test-images-batch2_results_python_v0.8.csv`,
+`verify-samples/*/baseline_results_v0.8.csv`.
 
 ## Not verified yet
 
