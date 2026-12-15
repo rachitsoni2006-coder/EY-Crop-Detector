@@ -7,7 +7,9 @@ analysed, and overwritten. Nothing is saved or uploaded.
 
 > Status: **demo / provisional rules.** The thresholds are hand-set and checked on synthetic frames, 696 freely
 > licensed web photos and **one real field video** (v0.7). v0.8 adds the wheat checks
-> ([`WHEAT_CHECKS.md`](WHEAT_CHECKS.md)). More field footage is needed before anyone relies on the
+> ([`WHEAT_CHECKS.md`](WHEAT_CHECKS.md)); v0.9 (live-camera fixes) and v1.0 (open-field fixes: live box + field
+> view, fog / dim / faded-colour second look, close-up blur check) are below. Known blind spots are in
+> [`VULNERABILITIES.md`](VULNERABILITIES.md). More field footage is needed before anyone relies on the
 > output. A rule score is not a calibrated probability.
 >
 > **v0.6:** yellow alone no longer makes mustard. Eight mustard identity checks (dark sunflower disc, flower size,
@@ -82,8 +84,10 @@ node tests/run_synthetic.js --sweep
 
 ## How the rules work
 
-Live mode analyses the **centre guide box** (60 % of the short side). Dashboard photos use the
-**field region below the horizon**. Either way the region is resampled to 224 px.
+Live mode analyses the **centre guide box** (60 % of the short side) **and, since v1.0, the field below the horizon of
+the whole frame**. If only one of them names a crop, that crop counts; if they name different crops, the frame is
+Uncertain ("mixed or boundary view"). Dashboard photos use the field region below the horizon. Every region is
+resampled to 224 px.
 
 Each crop has **growth-stage rules**. The crop's score is its best *enabled* stage:
 
@@ -96,6 +100,7 @@ Each crop has **growth-stage rules**. The crop's score is its best *enabled* sta
 | Wheat | grain heads (shape + spikelets) | elongated heads with repeated spikelet structure | on |
 | Wheat | ripe – golden head texture | ≥ 45 % golden + (≥ 10 small heads per 10k px + coherence ≥ 0.4, or ≥ 6 heads + upright stalks, v0.8) | on |
 | Wheat | green – upright cereal blades (v0.8) | ≥ 30 % green, parallel index ≥ 0.40, vertical index ≥ 0.60, no flowers | on |
+| Wheat | heading – yellow-green ears (v0.9) | upright, parallel canopy (parallel ≥ 0.40, vertical ≥ 0.60), ≥ 30 % plant, ≥ 6 heads per 10k px, its yellow failed the petal-vividness test | on |
 | Wheat | identity check W1 (v0.8) | golden ≥ 50 % with straw lying flat (vertical index ≤ 0.40) → stubble, capped | on |
 
 The stages marked "off" are still computed and shown, but they cannot produce a label. Green
@@ -109,6 +114,8 @@ Steps for every frame or photo:
    of pixels are clipped, contrast is too low (featureless), sharpness is low (blur/motion), or
    less than 15 % of the box is plant material. Sharpness is var(Laplacian) / var(luma), so it
    does not change with exposure. A rejected frame says why (for example "Blurred – hold steady").
+   v1.0: a frame counts as sharp if the whole view is sharp (≥ 0.12) **or** the mean Laplacian variance of its 4
+   sharpest tiles (4 × 4 grid) divided by var(luma) is ≥ 0.15, so a close-up in front of a soft background passes.
 2. **Mustard: flower clusters** (and the flower-carpet rule above). Pixels count as petal-yellow when hue is 45–68°, saturation is ≥ 0.5
    and brightness is ≥ 60 % of the frame's 95th percentile, so the threshold adapts to shade
    and sun. These are grouped into connected components (8-connected). A component counts as a flower cluster if
@@ -124,8 +131,15 @@ Steps for every frame or photo:
    Two or more heads give full support. Colour is only weak support.
 4. **Per-frame vote.** A crop gets the vote if its score is ≥ 0.60 and every other crop scores < 0.40.
    If both crops are strong, or one is strong and the other is in between, the frame is "mixed / conflicting" and gets no vote.
-5. **Stabiliser.** A label is shown only when **4 of the last 5** analysed frames vote for
-   it. A fresh vote for the other crop drops the label at once. A gap of more than 1.5 s clears the history. Hiding the tab or stopping the camera clears it too.
+5. **Colour second look (v1.0).** A usable frame that got no vote is analysed once more after colour correction, but
+   only when it shows fog / haze (1st percentile of min(R,G,B) ≥ 0.20), dim light (99.5th percentile of max(R,G,B)
+   ≤ 0.65) or dull colour (95th percentile of saturation ≤ 0.55). Correction: subtract the haze floor, stretch to the
+   white point, then scale saturation so its 95th percentile reaches 0.85 (gain ≤ 1.6). The reason then ends with
+   "(after correcting fog / haze)". Normal frames are never re-coloured.
+6. **Leaf-stage message (v1.0).** A green view (≥ 50 % green) with no petal yellow and no vote says that young wheat and
+   mustard before flowering cannot be told apart, instead of "move closer".
+7. **Stabiliser.** A label is shown only when **4 of the last 5** analysed frames vote for
+   it (or 3 in a row each scoring ≥ 0.85, v0.9). A fresh vote for the other crop drops the label at once. A gap of more than 1.5 s clears the history. Hiding the tab or stopping the camera clears it too.
 
 Every number above is in `DEFAULT_CONFIG` at the top of `crop_rules.js`. Pass overrides as
 `analyzeFrame(img, {mustard:{satMin:0.55}})` or `new Stabilizer({vote:{need:3}})`.
@@ -139,6 +153,8 @@ voting and calibration report pick it up without other changes.
 ```js
 const r  = CropRules.analyzeFrame({data, width, height});   // RGBA, any size (~224 px recommended)
 // r = {usable, vote:'wheat'|'mustard'|'none', stage, scores, reason, measurements:{...}, quality:{...}, crops:{...}, ms, rulesVersion}
+// v1.0 live camera: analyse the guide box AND the field below the horizon, then combine (see live.js analyzeLive)
+const live = CropRules.combineViews(boxResult, fieldResult);   // + view: 'box' | 'field' | 'both'
 const st = new CropRules.Stabilizer();
 const s  = st.push(r, timestampMs);  // {label:'wheat'|'mustard'|'uncertain', display, stage, reason, votes}
 CropRules.compareWithDeclaration('saffron', s.label);
@@ -424,6 +440,85 @@ The gains come from the tuning photos; on the held-out third v0.8 is neither bet
 (barley, rye, oats) cannot be separated from wheat by these rules, and the reason text says so. Results files:
 `test-images_results_python_v0.8.csv`, `test-images-batch2_results_python_v0.8.csv`,
 `verify-samples/*/baseline_results_v0.8.csv`.
+
+### v0.9 (14 Dec 2026): fixes from a live-camera test
+
+You pointed the live page at photos on a laptop screen, and it said Uncertain on four of them.
+
+- **Faster live answer.** A label now also shows after **3 frames in a row, each scoring ≥ 0.85**. It still shows
+  after 4 of 5 frames, as before. Both live mustard photos had three confident frames and stayed "Checking… (3/4)".
+  On the field video the result is unchanged (40 of 50 steps say mustard, none say wheat).
+- **Yellow-green wheat ears** (heading wheat in sun) were read as "a large yellow area, too flat for flowers". The new
+  wheat stage *heading – yellow-green ears* accepts an upright, parallel canopy with grain-head texture when its
+  yellow is dull. The same canopy now caps the "flat yellow" mustard score at 0.35, so the two no longer block each
+  other. Switch it off with `{field: {wheatHeading: {enabled: false}}}`.
+- **One mustard flower head filling the live box** gets a clearer message instead of a wrong answer:
+  "Only 3 yellow flower clusters – step back so several flower heads fit in the box". Accepting a single cluster was
+  tested. It would turn 10 Uncertain mustard close-ups into correct answers, but it would also call 5–12 calendula,
+  niger, sow thistle and marigold photos mustard. With colour alone, one flower head of these plants looks the
+  same, so this was not done.
+
+| Test (Python, field region) | v0.8 | v0.9 |
+|---|---|---|
+| Wheat (all sets): correct | 68 of 200 | **72** |
+| Barley / oats / triticale called wheat (field + live box) | – | +9 (they cannot be separated from wheat) |
+| Mustard (all sets) | 159 / 134 / 13 | 159 / 134 / 13 (unchanged) |
+| Field video, 50 frames | 42 / 7 / 1 | 42 / 7 / 1 |
+| Synthetic tests | 58 / 58 | 60 / 60 |
+| Python = JS | identical | identical on 140 synthetic frames and all 870 photos / video frames |
+
+Results files: `*_results_python_v0.9.csv`, `verify-samples/*/baseline_results_v0.9.csv`.
+
+### v1.0 (16 Dec 2026): open-field fixes
+
+The live page worked badly in open fields. The causes, measured on 949 photos (all earlier sets plus 79 new open-field
+photos) in normal light and in simulated fog, dim light, faded colour, warm and cool light:
+
+1. **The live box saw too little.** Pointed at a field from its edge, the 60 % box often held a few plants, some sky or
+   a blur. The live view now also analyses **the field below the horizon of the whole frame**
+   (`CropRules.combineViews`). One crop from either view counts; different crops from the two views give Uncertain.
+2. **Close-ups were rejected as "Blurred"** (88 of 306 mustard and 46 of 200 wheat photos in the live box), because a
+   soft background pulls down the whole-frame sharpness. A frame now also passes when its 4 sharpest tiles of a 4 × 4
+   grid are sharp. Blurred frames are still rejected (Gaussian blur: 0 of 852 pass).
+3. **Fog, haze, dim light and faded colours** made mustard petals fail the colour thresholds (mustard in fog: 11 %
+   correct). An Uncertain frame that shows haze, dimness or faded colour is analysed once more after removing the
+   haze, stretching to the white point and restoring saturation. Normal frames are never re-coloured.
+4. **Green fields before flowering / heading** say why they are Uncertain: young wheat and mustard before flowering
+   cannot be told apart by these rules. A distant-green-wheat rule was tested and rejected: at any threshold that
+   finds young wheat, 3–5 mustard seedling / pod photos are called wheat.
+
+| Live view (box in v0.9, box + field in v1.0) | v0.9 correct | v1.0 correct | wrong crop v0.9 → v1.0 |
+|---|---|---|---|
+| Real mustard field video, 50 steps through the stabiliser | 22 | **40** | 0 → 0 |
+| Mustard photos, earlier sets (306) | 98 | **178** | 21 → 25 |
+| Wheat photos, earlier sets (200) | 74 | **100** | 4 → 11 |
+| **New open-field mustard (47)** | 18 | **31** | 1 → 1 |
+| **New open-field wheat (32)** | 9 | 10 | 2 → 2 |
+| Look-alikes (barley, rye, sunflower, buttercup … 314): wrongly called a crop | 99 | 137 | |
+
+| Field region, simulated conditions | Mustard v0.9 → v1.0 | Wheat v0.9 → v1.0 | Look-alikes called a crop |
+|---|---|---|---|
+| Normal light | 159 → 166 | 72 → 80 | 91 → 100 |
+| Fog / haze | **34 → 178** | 66 → 85 | 64 → 136 |
+| Dim light | **94 → 170** | 44 → 63 | 57 → 116 |
+| Faded colours | 39 → 77 | 86 → 97 | 86 → 109 |
+| New open-field mustard in fog | 5 → 33 of 47 | | |
+
+The trade-off: corrected frames in bad light bring the look-alikes back to roughly their normal-light error, because
+barley, rye, buttercup and sunflower fields look like wheat or mustard to these rules in any light. Most remaining
+wrong answers on real wheat and mustard are old ones: **green or dry mustard pods called wheat** (15 photos in the live
+box) and **young wheat on bare sandy soil called mustard** (soil between rows passes as yellow flowers). Switch the
+second look off with `{colourFix: {enabled: false}}`.
+
+Tested and rejected: lowering the flower-carpet saturation bar (0.76 → 0.66) gains 11 mustard but calls 5 more wheat
+photos mustard; a leaf-colour limit for mustard (look-alikes have deeper green leaves) loses more mustard than it saves;
+a stricter bar for field-only live decisions removes 1–3 wrong answers and loses 25–30 right ones.
+
+Checks: synthetic tests 60 / 60; Python = JS on 140 synthetic frames, 124 stage photos and 240 fogged / dim / faded /
+warm photos (47 of them decided after colour correction). Results files: `*_results_python_v1.0.csv`,
+`verify-samples/*/baseline_results_v1.0.csv`. New photos: `verify-samples/new-commons-open-field-2026-12-16/` (32 wheat
+field photos with credits; the 47 open-field mustard photos were used for testing only, because their per-file credits
+could not be matched reliably).
 
 ## Not verified yet
 

@@ -1,6 +1,6 @@
 # Wheat vs mustard – Python version (Pydroid 3 / any Python 3)
 
-This is the same deterministic detector as `web/crop_rules.js` (rules v0.8.0-provisional), rewritten in Python.
+This is the same deterministic detector as `web/crop_rules.js` (rules v1.0.0-provisional), rewritten in Python.
 It has no training, no pretrained model and no network access. The only required packages are **numpy**, and **Pillow** for photos.
 **opencv-python** is needed only for the live camera and for video files.
 
@@ -80,6 +80,7 @@ python live_camera.py clip.mp4 --no-window
 import crop_rules as cr
 
 r = cr.analyze_photo("IMG_1234.jpg")          # 512 px → horizon → field region → 224 px → rules
+r = cr.analyze_live("IMG_1234.jpg")           # v1.0: guide box + field region combined, as the live camera does
 print(cr.display_label(r))                    # "Likely wheat" / "Likely mustard" / "Uncertain"
 print(r["reason"])                            # why, e.g. "Yellow flower clusters visible (12)"
 print(r["stage"], r["scores"], r["measurements"])

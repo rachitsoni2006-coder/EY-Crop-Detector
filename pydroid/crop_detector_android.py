@@ -1,4 +1,4 @@
-"""Wheat vs mustard detector – ONE-FILE version for Pydroid 3 (Android).   Rules 0.8.0-provisional
+"""Wheat vs mustard detector – ONE-FILE version for Pydroid 3 (Android).   Rules 1.0.0-provisional
 
 How to run on the phone:
   1. Pydroid 3 -> menu -> Pip -> install: numpy, pillow, opencv-python
@@ -32,7 +32,7 @@ from decimal import Decimal, ROUND_HALF_UP
 
 import numpy as np
 
-RULES_VERSION = "0.8.0-provisional"
+RULES_VERSION = "1.0.0-provisional"
 
 # --------------------------------------------------------------------------
 # Configuration (all tunable) - identical to DEFAULT_CONFIG in crop_rules.js
@@ -42,7 +42,12 @@ DEFAULT_CONFIG = {
     "quality": {
         "minMeanLuma": 0.10, "maxMeanLuma": 0.90, "maxClipFrac": 0.30,
         "minContrast": 0.035, "minSharpness": 0.12, "minPlantFrac": 0.15,
+        "minSharpTop": 0.15,      # v1.0: OR the sharpest quarter of the view is sharp (close-up in front of a soft background)
     },
+    # v1.0 COLOUR SECOND LOOK: an Uncertain frame that shows fog / haze, dim light or faded colour is analysed once more after
+    # removing the haze offset, stretching to the white point and restoring saturation. Normal frames are never re-coloured.
+    "colourFix": {"enabled": True, "minHaze": 0.20, "maxWhite": 0.65, "maxSat95": 0.55, "minRange": 0.20,
+                  "satTarget": 0.85, "maxSatGain": 1.6},
     "mustard": {
         "hueMin": 48, "hueMax": 64, "satMin": 0.50, "valMinAbs": 0.40, "valRel": 0.60,
         "minBlobArea": 5, "maxClusterFrac": 0.06, "maxElongation": 3.5, "minFill": 0.25,
@@ -79,6 +84,10 @@ DEFAULT_CONFIG = {
         # measured but switched off until real photos give thresholds
         # v0.8 GREEN CEREAL CANOPY: upright, parallel green blades (before the ears ripen)
         "wheatVegetative": {"enabled": True, "minGreenCover": 0.30, "minParallel": 0.40, "minVertical": 0.60, "maxPetalCover": 0.03},
+        # v0.9 YELLOW-GREEN EARS: upright, parallel canopy whose yellow is DULL (failed the petal-vividness test) and that
+        # has grain-head texture -> heading / ripening cereal. The same canopy caps the "flat yellow" mustard stage.
+        "wheatHeading": {"enabled": True, "minPlantCover": 0.30, "minParallel": 0.40, "minVertical": 0.60, "minHeadDensity": 6, "maxPetalCover": 0.30,
+                         "mustardCap": 0.35},
         "mustardVegetative": {"enabled": False, "minGreenCover": 0.5, "minBroadLeaf": 0.55, "maxCoherence": 0.30},
         "mustardMature": {"enabled": False, "minBrownCover": 0.35, "maxCoherence": 0.25, "maxGoldenCover": 0.35},
     },
@@ -100,8 +109,11 @@ DEFAULT_CONFIG = {
         "cap": 0.35,
     },
     "sunflower": {"minDiscs": 4, "fullDiscs": 16},
+    # v1.0 LEAF-STAGE HINTS (no vote): say WHY a green field without flowers or ears stays Uncertain
+    "leafHint": {"minGreen": 0.50, "maxPetal": 0.03},
     "decision": {"accept": 0.60, "rivalMax": 0.40},
-    "vote": {"window": 5, "need": 4, "keep": 3, "staleMs": 1500},   # keep (v0.5): a shown label survives one missed frame
+    "vote": {"window": 5, "need": 4, "keep": 3, "staleMs": 1500,   # keep (v0.5): a shown label survives one missed frame
+             "fastFrames": 3, "fastScore": 0.85},                  # v0.9: 3 frames in a row, each scoring >= 0.85, also confirm
 }
 
 
@@ -178,7 +190,7 @@ def compute_context(img):
 
     # Sobel gradient and Laplacian on luma (interior pixels only)
     mag = np.zeros((h, w)); GX = np.zeros((h, w)); GY = np.zeros((h, w))
-    lapVar = 0.0
+    lapVar = lapTop = 0.0
     if h > 2 and w > 2:
         c = Y[1:-1, 1:-1]
         tl, t_, tr = Y[:-2, :-2], Y[:-2, 1:-1], Y[:-2, 2:]
@@ -191,6 +203,15 @@ def compute_context(img):
         L = 4 * c - l_ - r_ - t_ - b_
         lapN = L.size
         lapVar = float((L * L).sum()) / lapN - (float(L.sum()) / lapN) ** 2
+        # v1.0: Laplacian variance in a 4 x 4 grid of tiles; the mean of the 4 sharpest tiles
+        hh, ww, tv = h - 2, w - 2, []
+        for gy in range(4):
+            for gx in range(4):
+                t = L[gy * hh // 4:(gy + 1) * hh // 4, gx * ww // 4:(gx + 1) * ww // 4]
+                tn = t.size
+                tv.append(float((t * t).sum()) / tn - (float(t.sum()) / tn) ** 2 if tn else 0.0)
+        tv.sort(reverse=True)
+        lapTop = (tv[0] + tv[1] + tv[2] + tv[3]) / 4
     mag, GX, GY = f32(mag), f32(GX), f32(GY)
 
     green = (EXG > 0.04) & (V > 0.08)
@@ -200,7 +221,8 @@ def compute_context(img):
         "w": w, "h": h, "n": n, "H": H, "S": S, "V": V, "Y": Y, "exg": EXG,
         "mag": mag, "GX": GX, "GY": GY, "vP95": vP95,
         "stats": {"meanLuma": meanY, "contrast": math.sqrt(varY), "clipFrac": clip / n,
-                  "sharpness": lapVar / (varY + 1e-6), "plantFrac": plant / n},
+                  "sharpness": lapVar / (varY + 1e-6),
+                  "sharpTop": lapTop / (varY + 1e-6), "plantFrac": plant / n},
     }
 
 
@@ -401,6 +423,7 @@ def mustard_closeup(ctx, c, shared):
     dull = len(clusters) + big >= c["minClusters"] and not vivid
     ncl = 0 if dull else len(clusters) + big
     shared["mustardClusters"] = ncl
+    shared["mustardDull"] = dull
     yellow_frac, mean_sat = yc / n, (sat_sum / yc if yc else 0.0)
     key = soft(ncl, c["minClusters"])
     score = 0.55 * key + 0.2 * soft(yellow_frac, c["fullYellowFrac"]) + 0.25 * clamp01((mean_sat - c["satMin"]) / 0.2)
@@ -412,7 +435,8 @@ def mustard_closeup(ctx, c, shared):
         "score": score, "key": key,
         "reason": f"Yellow flower clusters visible ({ncl})" if ncl >= c["minClusters"]
         else "Yellow-green clusters, but too dull / not standing out for flowers (wheat or barley ears?)" if dull
-        else ("Some yellow, but not enough separate flower clusters" if yc else ""),
+        else (f"Only {ncl} yellow flower cluster{'' if ncl == 1 else 's'} – step back so several flower heads fit in the box" if yc and ncl
+              else "Some yellow, but not enough separate flower clusters" if yc else ""),
         "evidence": {"clusters": ncl, "yellowFrac": js_fixed(yellow_frac, 4), "meanSat": js_fixed(mean_sat, 3),
                      "clusterSat": js_fixed(agg_sat, 3), "clusterLift": js_fixed(agg_lift, 3)},
         "boxes": [{"x0": b["x0"], "y0": b["y0"], "x1": b["x1"], "y1": b["y1"]} for b in ([] if dull else clusters)],
@@ -690,6 +714,9 @@ def _mustard_flower_field(ctx, cfg, sh, m):
         return {"score": 0.4 * soft(m["petalCover"], c["minPetalCover"]), "reason": ""}
     ok = m["petalTexture"] >= c["minPetalTexture"] and m["petalSat"] >= c["minPetalSat"]
     even = m["carpetOccupancy"] >= cfg["identity"]["carpet"]["minOccupancy"]   # check 5: even carpet, not scattered patches
+    if not ok and _upright_cereal(m, cfg):          # v0.9: flat yellow in an upright, parallel canopy = cereal ears
+        wh = cfg["field"]["wheatHeading"]
+        return {"score": wh["mustardCap"], "reason": f"Flat yellow-green in an upright grass canopy (parallel index {js_fixed_str(m['parallelIndex'], 2)}) – cereal ears, not mustard flowers"}
     return {"score": 0.62 + 0.3 * soft(m["petalCover"] - c["minPetalCover"], 0.2) if ok and even else 0.45,
             "reason": "Large yellow area, but too flat / pale for flowers" if not ok
             else "Yellow patches, but not an even flower carpet (weeds / scattered flowers?)" if not even
@@ -762,6 +789,20 @@ def _wheat_vegetative(ctx, cfg, sh, m):
             "reason": f"Upright, parallel green blades (parallel index {js_fixed_str(m['parallelIndex'], 2)}) – green wheat-like cereal; barley / oats look alike" if ok else ""}
 
 
+def _upright_cereal(m, cfg):
+    c = cfg["field"]["wheatHeading"]
+    return m["parallelIndex"] >= c["minParallel"] and m["verticalIndex"] >= c["minVertical"]
+
+
+def _wheat_heading(ctx, cfg, sh, m):
+    c = cfg["field"]["wheatHeading"]
+    ok = (_upright_cereal(m, cfg) and m["greenCover"] + m["petalCover"] >= c["minPlantCover"]
+          and m["headDensity"] >= c["minHeadDensity"] and m["petalCover"] <= c["maxPetalCover"]
+          and (sh.get("mustardDull", False) or m["petalCover"] < cfg["field"]["wheatVegetative"]["maxPetalCover"]))
+    return {"score": 0.62 if ok else 0.0,
+            "reason": f"Upright, parallel canopy with dull yellow-green grain heads (parallel index {js_fixed_str(m['parallelIndex'], 2)}) – heading wheat-like cereal; barley / oats look alike" if ok else ""}
+
+
 def wheat_gate(m, cfg):
     """v0.8: the first failed wheat identity check, or None."""
     st = cfg["wheat"]["stubble"]
@@ -790,6 +831,7 @@ CROPS = {
         {"id": "heads_closeup", "name": "grain heads (shape + spikelets)", "evaluate": _wheat_heads},
         {"id": "ripe_field", "name": "ripe – golden head texture", "evaluate": _wheat_ripe_field},
         {"id": "vegetative", "name": "green – upright cereal blades", "cfgKey": "wheatVegetative", "evaluate": _wheat_vegetative},
+        {"id": "heading", "name": "heading – yellow-green ears", "cfgKey": "wheatHeading", "evaluate": _wheat_heading},
     ]},
     "sunflower": {"label": "Likely sunflower", "stages": [      # v0.6: named look-alike
         {"id": "heads_discs", "name": "flower heads – dark centre discs", "evaluate": _sunflower_heads},
@@ -827,10 +869,67 @@ def evaluate_crop(name, ctx, cfg, shared, m):
 # --------------------------------------------------------------------------
 # One frame -> one vote
 # --------------------------------------------------------------------------
+def leaf_hint(m, cfg):
+    """v1.0: a green field with no flowers or ears cannot be confirmed; say so instead of 'move closer'."""
+    c = cfg["leafHint"]
+    if m["greenCover"] < c["minGreen"] or m["petalCover"] >= c["maxPetal"]:
+        return None
+    return ("Green crop with no flowers or ears yet – young wheat and mustard before flowering cannot be told apart reliably; "
+            "point down at a few plants from about 1 m, or check again once the crop flowers / forms ears")
+
+
+def colour_stats(a):
+    """Haze floor (1st percentile of min(R,G,B)), white point (99.5th percentile of max(R,G,B)) and the 95th percentile
+    of saturation over pixels brighter than 0.2; all from 256-bin histograms, in 0..1."""
+    a = np.asarray(a)[:, :, :3].astype(np.int64)
+    mn, mx = a.min(axis=2).ravel(), a.max(axis=2).ravel()
+    n = mn.size
+
+    def pct(hist, q, tot):
+        return int(np.nonzero(np.cumsum(hist) >= q * tot)[0][0]) / 255 if tot else 0.0
+    lit = mx > 51
+    sb = np.floor((mx[lit] - mn[lit]) / mx[lit] * 255).astype(np.int64)
+    return {"haze": pct(np.bincount(mn, minlength=256), 0.01, n), "white": pct(np.bincount(mx, minlength=256), 0.995, n),
+            "sat95": pct(np.bincount(sb, minlength=256), 0.95, int(lit.sum()))}
+
+
+def colour_fix(img, cfg):
+    """v1.0: None for a normal frame; for a hazy / dim / faded one, the re-coloured uint8 copy and what was wrong."""
+    c = cfg["colourFix"]
+    st = colour_stats(img)
+    why = "fog / haze" if st["haze"] >= c["minHaze"] else "dim light" if st["white"] <= c["maxWhite"] else "dull colours" if st["sat95"] <= c["maxSat95"] else None
+    if not c["enabled"] or why is None or st["white"] - st["haze"] < c["minRange"]:
+        return None, None
+    x = (np.asarray(img)[:, :, :3].astype(np.float64) / 255 - st["haze"]) / (st["white"] - st["haze"])
+    x = np.clip(x, 0, 1)
+    s2 = colour_stats(np.floor(x * 255 + 0.5).astype(np.uint8))["sat95"]
+    f = min(c["maxSatGain"], max(1.0, c["satTarget"] / s2)) if s2 > 0 else 1.0
+    if f > 1.0:
+        g = (x[:, :, 0] + x[:, :, 1] + x[:, :, 2])[:, :, None] / 3
+        x = g + (x - g) * f
+    return np.floor(np.clip(x, 0, 1) * 255 + 0.5).astype(np.uint8), why
+
+
 def analyze_frame(img, user_cfg=None):
-    """img: H x W x 3 (or x 4) uint8 RGB array of the crop (resampled to analysisSize already)."""
+    """img: H x W x 3 (or x 4) uint8 RGB array of the crop (resampled to analysisSize already).
+    v1.0: an Uncertain frame with fog / dim light / dull colours gets one second look after colour correction."""
     cfg = merge_config(DEFAULT_CONFIG, user_cfg)
     t0 = time.perf_counter()
+    r = _analyze_once(img, cfg)
+    if r["usable"] and r["vote"] == "none":
+        fixed, why = colour_fix(img, cfg)
+        if fixed is not None:
+            r2 = _analyze_once(fixed, cfg)
+            if r2["vote"] != "none":
+                r2["reason"] += f" (after correcting {why})"
+                r2["colourFixed"] = why
+                r2["quality"] = r["quality"]
+                r = r2
+    r["ms"] = round((time.perf_counter() - t0) * 1000, 1)
+    return r
+
+
+def _analyze_once(img, cfg):
     ctx = compute_context(img)
     q, s = cfg["quality"], ctx["stats"]
     out = {"rulesVersion": RULES_VERSION, "size": [ctx["w"], ctx["h"]], "quality": s, "usable": True, "vote": "none",
@@ -845,7 +944,7 @@ def analyze_frame(img, user_cfg=None):
         fail("Too bright / glare – shade the lens or change angle")
     elif s["contrast"] < q["minContrast"]:
         fail("Nothing to measure – point at the crop")
-    elif s["sharpness"] < q["minSharpness"]:
+    elif s["sharpness"] < q["minSharpness"] and s["sharpTop"] < q["minSharpTop"]:
         fail("Blurred – hold steady and let the camera focus")
     elif s["plantFrac"] < q["minPlantFrac"]:
         fail("Little plant material in the box – point at the crop")
@@ -868,8 +967,24 @@ def analyze_frame(img, user_cfg=None):
             out["reason"] = "Conflicting cues – " + out["crops"][top]["reason"].lower()
         else:
             hints = [out["crops"][k]["reason"] for k in names if out["crops"][k]["reason"]]
-            out["reason"] = "Move closer and point at a flower or grain head" + (" (" + hints[0].lower() + ")" if hints else "")
-    out["ms"] = round((time.perf_counter() - t0) * 1000, 1)
+            out["reason"] = leaf_hint(m, cfg) or ("Move closer and point at a flower or grain head" + (" (" + hints[0].lower() + ")" if hints else ""))
+    return out
+
+
+def combine_views(box, field):
+    """v1.0 live camera: the guide box (what the user points at) and the field below the horizon of the whole frame.
+    One crop -> that crop; two different crops -> Uncertain (mixed); only the box decides when the field is unusable."""
+    if field is None or not field["usable"]:
+        return dict(box, view="box")
+    bv, fv = box["vote"], field["vote"]
+    if bv != "none" and fv != "none" and bv != fv:
+        out = dict(box, vote="none", stage=None, view="both")
+        out["reason"] = f"Box looks like {bv}, the wider field like {fv} – mixed or boundary view, point at one crop"
+        return out
+    if bv != "none" or fv == "none":
+        return dict(box, view="box")
+    out = dict(field, view="field")
+    out["reason"] = "Whole field view: " + field["reason"]
     return out
 
 
@@ -894,7 +1009,8 @@ class Stabilizer:
         if self.last_t is not None and t_ms - self.last_t > c["staleMs"]:
             self.hist = []                                  # gap -> evidence is stale
         self.last_t = t_ms
-        self.hist.append({"vote": frame["vote"], "reason": frame["reason"], "stage": frame["stage"]})
+        self.hist.append({"vote": frame["vote"], "reason": frame["reason"], "stage": frame["stage"],
+                          "score": frame.get("scores", {}).get(frame["vote"], 0.0) if frame["vote"] != "none" else 0.0})
         if len(self.hist) > c["window"]:
             self.hist.pop(0)
         counts = {}
@@ -904,6 +1020,10 @@ class Stabilizer:
         for k, v in counts.items():
             if k != "none" and v >= c["need"]:
                 label = k
+        fast = self.hist[-c["fastFrames"]:] if c.get("fastFrames") else []   # v0.9: a run of very confident frames
+        if (label == "uncertain" and len(fast) == c.get("fastFrames") and fast[0]["vote"] != "none"
+                and all(h["vote"] == fast[0]["vote"] and h["score"] >= c["fastScore"] for h in fast)):
+            label = fast[0]["vote"]
         usable = frame.get("usable", True) is not False
         if label == "uncertain" and self.current != "uncertain" and usable and counts.get(self.current, 0) >= c.get("keep", c["need"]):
             label = self.current
@@ -1033,6 +1153,15 @@ def prepare_region(im, region="field", size=None):
     return np.asarray(_resize(crop, (js_round(gw * sc), js_round(gh * sc)))), (x, y, gw, gh)
 
 
+def analyze_live(path_or_image, user_cfg=None):
+    """A camera frame (or photo) analysed the way the live page does: guide box + field below the horizon, combined."""
+    im = load_rgb(path_or_image)
+    size = merge_config(DEFAULT_CONFIG, user_cfg)["analysisSize"]
+    box = analyze_frame(prepare_region(im, "box", size)[0], user_cfg)
+    field = analyze_frame(prepare_region(im, "field", size)[0], user_cfg)
+    return combine_views(box, field)
+
+
 def analyze_photo(path_or_image, region="field", user_cfg=None):
     """Photo file (or PIL image) -> result dict, prepared exactly like the dashboard card."""
     im = load_rgb(path_or_image)
@@ -1145,14 +1274,23 @@ SHOW_BOXES = True  # draw detected flower clusters (yellow) and grain heads (cya
 
 
 def analyse_box(cv2, frame_bgr):
-    """Guide-box crop of a BGR frame -> (result, guide box, scale)."""
+    """v1.0: guide box AND the field below the horizon of the whole frame, combined like the web page.
+    Returns (combined result for the vote, guide-box result for drawing, guide box, scale)."""
     h, w = frame_bgr.shape[:2]
     x, y, gw, gh = cr.guide_box(w, h)
     size = cr.DEFAULT_CONFIG["analysisSize"]
     sc = size / max(gw, gh)
     crop = frame_bgr[y:y + gh, x:x + gw]
     small = cv2.resize(crop, (cr.js_round(gw * sc), cr.js_round(gh * sc)), interpolation=cv2.INTER_AREA)
-    return cr.analyze_frame(cv2.cvtColor(small, cv2.COLOR_BGR2RGB)), (x, y, gw, gh), sc
+    box = cr.analyze_frame(cv2.cvtColor(small, cv2.COLOR_BGR2RGB))
+    k = min(1.0, 512 / max(w, h))                       # horizon on a <= 512 px copy, like the dashboard
+    sw, sh = cr.js_round(w * k), cr.js_round(h * k)
+    rgb = cv2.cvtColor(cv2.resize(frame_bgr, (sw, sh), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2RGB)
+    hy = max(0, min(sh - 16, cr.js_round(cr.detect_horizon(rgb))))
+    fh = sh - hy
+    fs = size / max(sw, fh)
+    field = cr.analyze_frame(cv2.resize(rgb[hy:], (cr.js_round(sw * fs), cr.js_round(fh * fs)), interpolation=cv2.INTER_AREA))
+    return cr.combine_views(box, field), box, (x, y, gw, gh), sc
 
 
 def draw(cv2, img, stable, last, box, sc):
@@ -1204,8 +1342,8 @@ def run_camera(cv2, index):
                 continue
             if now >= next_t:                         # analyse at FPS, show every frame
                 next_t = now + 1.0 / FPS
-                last, box, sc = analyse_box(cv2, frame)
-                stable = stab.push(last, now * 1000)
+                both, last, box, sc = analyse_box(cv2, frame)
+                stable = stab.push(both, now * 1000)
             else:
                 box = cr.guide_box(frame.shape[1], frame.shape[0])
             draw(cv2, frame, stable, last, box, sc)
@@ -1231,13 +1369,13 @@ def run_clip(cv2, path, window):
             break
         if i % step == 0:
             t_ms = i / fps * 1000
-            r, box, sc = analyse_box(cv2, frame)
+            r, rbox, box, sc = analyse_box(cv2, frame)
             s = stab.push(r, t_ms)
             counts[s["display"]] = counts.get(s["display"], 0) + 1
             rows.append((t_ms / 1000, r["vote"], s["display"], s["reason"]))
             print(f"t={t_ms / 1000:6.2f}s frame={r['vote']:8s} shown={s['display']:15s} {s['reason']}")
             if window:
-                draw(cv2, frame, s, r, box, sc)
+                draw(cv2, frame, s, rbox, box, sc)
                 cv2.imshow("Wheat vs mustard - clip (q = quit)", frame)
                 if (cv2.waitKey(1) & 0xFF) in (ord("q"), 27):
                     break

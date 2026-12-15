@@ -2,11 +2,11 @@
 
   python check_photos.py                       # asks for a path (handy in Pydroid: just press Run)
   python check_photos.py photo.jpg
-  python check_photos.py test-images/ [field|whole|box]
+  python check_photos.py test-images/ [field|whole|box|live]
 
 Each photo is prepared like the mentor dashboard: shrunk to <= 512 px, cut at the dashboard's
 horizon, field region resampled to 224 px (region "field", the default). "whole" uses the whole
-photo, "box" the centre 60 % square (like the live guide box).
+photo, "box" the centre 60 % square, "live" the box and field region combined (like the v1.0 live camera).
 
 For a folder, the expected answer is read from the path, like the browser checker:
   .../wheat/<stage>/x.jpg   .../mustard/<stage>/x.jpg   .../hard-cases/x.jpg (Uncertain is always ok)
@@ -56,7 +56,7 @@ def check_folder(folder, region="field", csv_path=None):
     for i, p in enumerate(files, 1):
         rel = os.path.relpath(p, folder)
         try:
-            r = cr.analyze_photo(p, region)
+            r = cr.analyze_live(p) if region == "live" else cr.analyze_photo(p, region)
         except Exception as e:                      # unreadable / corrupt file
             rows.append({"file": rel, "result": "unreadable", "verdict": "", "reason": str(e)})
             print(f"[{i}/{len(files)}] {rel}: unreadable ({e})")
@@ -102,15 +102,15 @@ def check_folder(folder, region="field", csv_path=None):
 def main(argv):
     if len(argv) < 2:
         path = input("Photo or folder path: ").strip().strip('"').strip("'")
-        region = input("Region [field / whole / box] (Enter = field): ").strip() or "field"
+        region = input("Region [field / whole / box / live] (Enter = field): ").strip() or "field"
     else:
         path, region = argv[1], (argv[2] if len(argv) > 2 else "field")
-    if region not in ("field", "whole", "box"):
-        print("region must be field, whole or box"); return
+    if region not in ("field", "whole", "box", "live"):
+        print("region must be field, whole, box or live"); return
     if os.path.isdir(path):
         check_folder(path, region)
     elif os.path.isfile(path):
-        print(cr.summary(cr.analyze_photo(path, region)))
+        print(cr.summary(cr.analyze_live(path) if region == "live" else cr.analyze_photo(path, region)))
     else:
         print("Not found:", path)
 

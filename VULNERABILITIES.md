@@ -119,6 +119,16 @@ In January fields in north India, fog is common in the morning.
 
 ## 5. Fixes in order of value (proposed; not done)
 
+Done in v0.9 (14 Dec, after a live-camera test): faster live confirmation (3 confident frames in a row), a wheat
+stage for dull yellow-green ears in an upright canopy, and a "step back" message when the live box holds only 1–3
+flower clusters. See the v0.9 section of `README.md`.
+
+Done in v1.0 (16 Dec, open-field fixes): #1 and #2 as a colour second look on hazy / dim / faded frames, #4 (sharpest
+tiles), and the live view now also analyses the field below the horizon. A green field without flowers or ears now
+says it cannot be confirmed (#6 is still open: no leaf-stage rule is safe enough). See the v1.0 section of
+`README.md`. Still open: #3, #5, #6, #7, #8 (young wheat on sandy soil is still called mustard, 2 of 32 new
+open-field wheat photos), #9 (pods → wheat, 15 photos in the live box), #10.
+
 | # | Fix | Expected effect |
 |---|---|---|
 | 1 | Colour normalisation before the rules (grey-world white balance, saturation scaled to the frame's 95th percentile) | recovers mustard in overcast, warm, faded and hazy light |

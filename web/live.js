@@ -21,12 +21,31 @@
     return { img: octx.getImageData(0, 0, dw, dh), g, sc };
   }
 
+  /* v1.0: the guide box AND the field below the horizon of the whole frame, combined by CropRules.combineViews().
+     The horizon is found on a ≤512 px copy (the dashboard's detector); the field crop comes from that copy, like photos. */
+  const small = document.createElement("canvas"), sctx = small.getContext("2d", { willReadFrequently: true });
+  function analyzeLive(src, w, h) {
+    const { img, g, sc } = grab(src, w, h, false);
+    const box = CR.analyzeFrame(img);
+    let field = null;
+    if (window.LL && LL.prepare && LL.detectHorizon) {
+      const k = Math.min(1, 512 / Math.max(w, h)), sw = Math.round(w * k), sh = Math.round(h * k);
+      if (small.width !== sw || small.height !== sh) { small.width = sw; small.height = sh; }
+      sctx.drawImage(src, 0, 0, sw, sh);
+      const hy = Math.max(0, Math.min(sh - 16, Math.round(LL.detectHorizon(LL.prepare(sctx.getImageData(0, 0, sw, sh).data, sw, sh)).hy)));
+      field = CR.analyzeFrame(grabRect(small, { x: 0, y: hy, w: sw, h: sh - hy }).img);
+    }
+    const r = CR.combineViews(box, field);
+    r.ms = +(box.ms + (field ? field.ms : 0)).toFixed(1);
+    return { r, g, sc, box };
+  }
+
   /* ---------------- live loop (camera or playing clip) ---------------- */
   function tick() {
     if (!video.videoWidth || video.paused || video.readyState < 2) { if (stab.expire(performance.now())) show(null, null); return; }
-    const { img, g, sc } = grab(video, video.videoWidth, video.videoHeight, false);
-    const r = CR.analyzeFrame(img), st = stab.push(r, performance.now());
-    last = { r, g, sc }; show(st, r);
+    const { r, g, sc, box } = analyzeLive(video, video.videoWidth, video.videoHeight);
+    const st = stab.push(r, performance.now());
+    last = { r: box, g, sc }; show(st, r);
   }
   function startLoop() { stopLoop(); $("lv_hint").style.display = "none"; stab.reset(); timer = setInterval(tick, 1000 / (+$("lv_fps").value || 5)); requestAnimationFrame(draw); }
   function stopLoop() { if (timer) clearInterval(timer); timer = null; }
@@ -62,7 +81,7 @@
     el.textContent = st.display; el.className = "res " + (st.label === "uncertain" ? "c-unc" : "c-crop");
     $("lv_reason").textContent = st.stage ? `${st.reason} (${st.stage})` : st.reason;
     const q = r.quality, f = v => v.toFixed(2);
-    $("lv_dbg").textContent = `votes [${st.votes.join(", ")}] · scores ${JSON.stringify(r.scores)} · luma ${f(q.meanLuma)} clip ${f(q.clipFrac)} contrast ${f(q.contrast)} sharp ${f(q.sharpness)} plant ${f(q.plantFrac)} · ${r.ms} ms/frame`;
+    $("lv_dbg").textContent = `view ${r.view || "box"} · votes [${st.votes.join(", ")}] · scores ${JSON.stringify(r.scores)} · luma ${f(q.meanLuma)} clip ${f(q.clipFrac)} contrast ${f(q.contrast)} sharp ${f(q.sharpness)} plant ${f(q.plantFrac)} · ${r.ms} ms/frame`;
     const d = $("lv_decl").value;
     if (d) { const c = CR.compareWithDeclaration(d, st.label); $("lv_decl_out").textContent = `Declared ${d}: ${c.status.replace("_", " ")}${c.action !== "none" ? " → send to independent review" : ""}${c.note ? " (" + c.note + ")" : ""}`; }
     else $("lv_decl_out").textContent = "";
@@ -102,8 +121,8 @@
     scanning = true; msg("Scanning " + file.name + "…");
     for (let t = 0; t < video.duration && scanning; t += dt) {
       await seek(t);
-      const { img } = grab(video, video.videoWidth, video.videoHeight, false);
-      const r = CR.analyzeFrame(img), s = st.push(r, t * 1000);
+      const { r } = analyzeLive(video, video.videoWidth, video.videoHeight);
+      const s = st.push(r, t * 1000);
       rows.push({ file: file.name, t: t.toFixed(2), frame_vote: r.vote, shown: s.display, mustard: r.scores.mustard ?? "", wheat: r.scores.wheat ?? "", sunflower: r.scores.sunflower ?? "", usable: r.usable, reason: s.reason });
     }
     scanning = false;
@@ -145,9 +164,14 @@
       const sc = Math.min(1, 512 / Math.max(bmp.width, bmp.height)), sw = Math.round(bmp.width * sc), sh = Math.round(bmp.height * sc);
       const src = document.createElement("canvas"); src.width = sw; src.height = sh; src.getContext("2d").drawImage(bmp, 0, 0, sw, sh); bmp.close();
       let img;
-      if (mode === "field") { const hy = Math.max(0, Math.min(sh - 16, Math.round(fieldHorizon(src)))); img = grabRect(src, { x: 0, y: hy, w: sw, h: sh - hy }).img; }
-      else img = grab(src, sw, sh, mode === "whole").img;
-      const r = CR.analyzeFrame(img), got = r.vote === "none" ? "uncertain" : r.vote, t = truth(path);
+      let r;
+      if (mode === "live") r = analyzeLive(src, sw, sh).r;
+      else {
+        if (mode === "field") { const hy = Math.max(0, Math.min(sh - 16, Math.round(fieldHorizon(src)))); img = grabRect(src, { x: 0, y: hy, w: sw, h: sh - hy }).img; }
+        else img = grab(src, sw, sh, mode === "whole").img;
+        r = CR.analyzeFrame(img);
+      }
+      const got = r.vote === "none" ? "uncertain" : r.vote, t = truth(path);
       const verdict = t.accept.includes(got) ? "ok" : got === "uncertain" ? "missed (uncertain)" : "WRONG CROP";
       const row = { file: path, crop: t.crop, stage: t.stage, result: got, result_stage: r.stage ? CR.stageName(r.vote, r.stage) : "", verdict,
         mustard: r.scores.mustard ?? "", wheat: r.scores.wheat ?? "", sunflower: r.scores.sunflower ?? "", usable: r.usable, reason: r.reason };
