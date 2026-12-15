@@ -79,9 +79,9 @@ for (const [name, f] of [["empty wall", scenes.emptyWall(7)], ["blurred mustard"
   const r = CR.analyzeFrame(f); check("unusable: " + name, r.usable, false, summary(r));
 }
 
-console.log("-- sequences (rolling 4-of-5 vote) --");
-function runSeq(name, frames, wants, dtMs = 200) {
-  const st = new CR.Stabilizer(); let t = 0; const got = [];
+console.log("-- sequences (rolling 4-of-5 vote; v0.9: or 3 confident frames in a row) --");
+function runSeq(name, frames, wants, dtMs = 200, userCfg) {
+  const st = new CR.Stabilizer(userCfg); let t = 0; const got = [];
   for (const f of frames) { got.push(st.push(CR.analyzeFrame(f), (t += dtMs)).label); }
   const ok = wants.every((w, i) => w === "*" || w === got[i]); ok ? pass++ : fail++;
   console.log(`${ok ? "PASS" : "FAIL"}  ${name}\n      got : ${got.join(" ")}\n      want: ${wants.join(" ")}`);
@@ -89,10 +89,15 @@ function runSeq(name, frames, wants, dtMs = 200) {
 }
 const M = scenes.mustard(1), W = scenes.wheatGreen(2), E = scenes.emptyWall(7), B = variants.blurred(scenes.mustard(1)), Y = scenes.broadLeaves(19);
 const U = "uncertain";
-runSeq("mustard settles, then camera moves away", [M, M, M, M, M, E, E, E], [U, U, U, "mustard", "mustard", "mustard", U, U]);
-runSeq("one blurred frame does not drop wheat", [W, W, W, W, B, W, W], [U, U, U, "wheat", "wheat", "wheat", "wheat"]);
-runSeq("transition mustard → wheat passes through uncertain", [M, M, M, M, W, W, W, W], [U, U, U, "mustard", U, U, U, "wheat"]);
-runSeq("shown label survives undecided frames (hold 3 of 5), then clears", [W, W, W, W, Y, Y, W, Y, Y], [U, U, U, "wheat", "wheat", "wheat", "wheat", U, U]);
+// the synthetic crops score >= 0.85, so 3 frames in a row confirm (v0.9 fast path)
+runSeq("mustard settles, then camera moves away", [M, M, M, M, M, E, E, E], [U, U, "mustard", "mustard", "mustard", "mustard", U, U]);
+runSeq("one blurred frame does not drop wheat", [W, W, W, W, B, W, W], [U, U, "wheat", "wheat", "wheat", "wheat", "wheat"]);
+runSeq("transition mustard → wheat passes through uncertain", [M, M, M, M, W, W, W, W], [U, U, "mustard", "mustard", U, U, "wheat", "wheat"]);
+runSeq("shown label survives undecided frames (hold 3 of 5), then clears", [W, W, W, W, Y, Y, W, Y, Y], [U, U, "wheat", "wheat", "wheat", "wheat", "wheat", U, U]);
+// without confident frames the old 4-of-5 rule still applies
+const SLOW = { vote: { fastScore: 1.01 } };
+runSeq("not confident enough: still needs 4 of 5", [M, M, M, M, M, E, E, E], [U, U, U, "mustard", "mustard", "mustard", U, U], 200, SLOW);
+runSeq("not confident enough: transition passes through uncertain", [M, M, M, M, W, W, W, W], [U, U, U, "mustard", U, U, U, "wheat"], 200, SLOW);
 runSeq("broad leaves without flowers never labelled", [Y, Y, Y, Y, Y, Y], [U, U, U, U, U, U]);
 runSeq("alternating cues stay uncertain", [M, W, M, W, M, W, M], [U, U, U, U, U, U, U]);
 // stale evidence: a 2 s gap clears the history

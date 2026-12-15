@@ -24,14 +24,23 @@ SHOW_BOXES = True  # draw detected flower clusters (yellow) and grain heads (cya
 
 
 def analyse_box(cv2, frame_bgr):
-    """Guide-box crop of a BGR frame -> (result, guide box, scale)."""
+    """v1.0: guide box AND the field below the horizon of the whole frame, combined like the web page.
+    Returns (combined result for the vote, guide-box result for drawing, guide box, scale)."""
     h, w = frame_bgr.shape[:2]
     x, y, gw, gh = cr.guide_box(w, h)
     size = cr.DEFAULT_CONFIG["analysisSize"]
     sc = size / max(gw, gh)
     crop = frame_bgr[y:y + gh, x:x + gw]
     small = cv2.resize(crop, (cr.js_round(gw * sc), cr.js_round(gh * sc)), interpolation=cv2.INTER_AREA)
-    return cr.analyze_frame(cv2.cvtColor(small, cv2.COLOR_BGR2RGB)), (x, y, gw, gh), sc
+    box = cr.analyze_frame(cv2.cvtColor(small, cv2.COLOR_BGR2RGB))
+    k = min(1.0, 512 / max(w, h))                       # horizon on a <= 512 px copy, like the dashboard
+    sw, sh = cr.js_round(w * k), cr.js_round(h * k)
+    rgb = cv2.cvtColor(cv2.resize(frame_bgr, (sw, sh), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2RGB)
+    hy = max(0, min(sh - 16, cr.js_round(cr.detect_horizon(rgb))))
+    fh = sh - hy
+    fs = size / max(sw, fh)
+    field = cr.analyze_frame(cv2.resize(rgb[hy:], (cr.js_round(sw * fs), cr.js_round(fh * fs)), interpolation=cv2.INTER_AREA))
+    return cr.combine_views(box, field), box, (x, y, gw, gh), sc
 
 
 def draw(cv2, img, stable, last, box, sc):
@@ -83,8 +92,8 @@ def run_camera(cv2, index):
                 continue
             if now >= next_t:                         # analyse at FPS, show every frame
                 next_t = now + 1.0 / FPS
-                last, box, sc = analyse_box(cv2, frame)
-                stable = stab.push(last, now * 1000)
+                both, last, box, sc = analyse_box(cv2, frame)
+                stable = stab.push(both, now * 1000)
             else:
                 box = cr.guide_box(frame.shape[1], frame.shape[0])
             draw(cv2, frame, stable, last, box, sc)
@@ -110,13 +119,13 @@ def run_clip(cv2, path, window):
             break
         if i % step == 0:
             t_ms = i / fps * 1000
-            r, box, sc = analyse_box(cv2, frame)
+            r, rbox, box, sc = analyse_box(cv2, frame)
             s = stab.push(r, t_ms)
             counts[s["display"]] = counts.get(s["display"], 0) + 1
             rows.append((t_ms / 1000, r["vote"], s["display"], s["reason"]))
             print(f"t={t_ms / 1000:6.2f}s frame={r['vote']:8s} shown={s['display']:15s} {s['reason']}")
             if window:
-                draw(cv2, frame, s, r, box, sc)
+                draw(cv2, frame, s, rbox, box, sc)
                 cv2.imshow("Wheat vs mustard - clip (q = quit)", frame)
                 if (cv2.waitKey(1) & 0xFF) in (ord("q"), 27):
                     break

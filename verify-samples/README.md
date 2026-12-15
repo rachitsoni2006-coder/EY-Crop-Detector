@@ -59,18 +59,22 @@ licence and source page of every photo. Keep that file with the photos whenever 
 
 ## Results to compare with (Python, field region; video frames: whole)
 
-The files `baseline_results_v0.8.csv` (and the older `…v0.7.csv`, `…v0.6.1.csv`) have one row per photo.
+The files `baseline_results_v1.0.csv` (and the older `…v0.9.csv`, `…v0.8.csv`, `…v0.7.csv`, `…v0.6.1.csv`) have one row per photo.
 
-| Set | v0.6.1 correct / Uncertain / wrong | v0.7 | v0.8 |
-|---|---|---|---|
-| `existing/` (217) | 120 / 79 / 18 | 127 / 76 / 14 | 137 / 69 / 11 |
-| `new-commons-2026-12-09/` (320) | 175 / 68 / 77 | 200 / 69 / 51 | 200 / 68 / 52 |
-| `field-video-2026-12-10/` (50) | 0 / 44 / 6 | **42 / 7 / 1** | 42 / 7 / 1 |
-| `new-commons-wheat-2026-12-12/` (159) | – | 79 / 45 / 35 | 79 / 43 / 37 |
-| `new-commons-stages-2026-12-14/` (124) | – | – | 37 / 81 / 6 |
+| Set | v0.6.1 correct / Uncertain / wrong | v0.7 | v0.8 | v0.9 | v1.0 |
+|---|---|---|---|---|---|
+| `existing/` (217) | 120 / 79 / 18 | 127 / 76 / 14 | 137 / 69 / 11 | 138 / 68 / 11 | 137 / 64 / 16 |
+| `new-commons-2026-12-09/` (320) | 175 / 68 / 77 | 200 / 69 / 51 | 200 / 68 / 52 | 200 / 68 / 52 | 201 / 63 / 56 |
+| `field-video-2026-12-10/` (50) | 0 / 44 / 6 | **42 / 7 / 1** | 42 / 7 / 1 | 42 / 7 / 1 | 43 / 6 / 1 |
+| `new-commons-wheat-2026-12-12/` (159) | – | 79 / 45 / 35 | 79 / 43 / 37 | 77 / 42 / 40 | 79 / 38 / 42 |
+| `new-commons-stages-2026-12-14/` (124) | – | – | 37 / 81 / 6 | 39 / 79 / 6 | 43 / 73 / 8 (live view 55 / 57 / 12) |
+| `new-commons-open-field-2026-12-16/` (32 wheat) | – | – | – | 5 / 26 / 1 | 5 / 26 / 1 (live view 10 / 20 / 2) |
 
 In the wheat set, v0.8 finds more wheat (14 → 17 of 62 correct, 3 → 2 wrong) and rejects more stubble, but calls more
 barley, rye and oats wheat. See `WHEAT_CHECKS.md`.
+
+v1.0 changes the field-region numbers only through the colour second look and the blur check; its main gain is in the
+live view (box + field) and in fog / dim light. See the v1.0 section of the main `README.md`.
 
 **Still weak (v0.7 and v0.8):**
 

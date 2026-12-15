@@ -18,7 +18,7 @@
 })(typeof self !== "undefined" ? self : this, function () {
   "use strict";
 
-  const RULES_VERSION = "0.8.0-provisional";
+  const RULES_VERSION = "1.0.0-provisional";
 
   /* ------------------------------------------------------------------ */
   /* Configuration (all tunable)                                         */
@@ -31,8 +31,14 @@
       maxClipFrac: 0.30,          // share of pixels crushed to black or blown to white
       minContrast: 0.035,         // std of luma; below = featureless (wall, sky, lens cap)
       minSharpness: 0.12,         // var(Laplacian)/var(luma); below = blurred / moving
-      minPlantFrac: 0.15          // share of green / yellow / straw pixels in the box
+      minPlantFrac: 0.15,         // share of green / yellow / straw pixels in the box
+      minSharpTop: 0.15           // v1.0: OR the 4 sharpest of 4 x 4 tiles are sharp (close-up in front of a soft background)
     },
+    // v1.0 COLOUR SECOND LOOK: an Uncertain frame that shows fog / haze, dim light or faded colour is analysed once more after
+    // removing the haze offset, stretching to the white point and restoring saturation. Normal frames are never re-coloured.
+    colourFix: { enabled: true, minHaze: 0.20, maxWhite: 0.65, maxSat95: 0.55, minRange: 0.20, satTarget: 0.85, maxSatGain: 1.6 },
+    // v1.0 LEAF-STAGE HINT (no vote): say why a green field without flowers or ears stays Uncertain
+    leafHint: { minGreen: 0.50, maxPetal: 0.03 },
     mustard: {
       hueMin: 48, hueMax: 64,     // lemon-yellow petals (degrees). v0.3: was 45–68; narrowed on 65 Commons photos
       satMin: 0.50,               // petals are strongly saturated; straw / ripe wheat is not
@@ -96,6 +102,9 @@
         uprightMinHeads: 6, uprightMinVertical: 0.55 },   // v0.8: OR standing (upright) golden stalks with some heads
       // v0.8 GREEN CEREAL CANOPY: upright, parallel green blades (before the ears ripen)
       wheatVegetative: { enabled: true, minGreenCover: 0.30, minParallel: 0.40, minVertical: 0.60, maxPetalCover: 0.03 },
+      // v0.9 YELLOW-GREEN EARS: upright, parallel canopy whose yellow is DULL (failed the petal-vividness test) and that
+      // has grain-head texture → heading / ripening cereal. The same canopy caps the "flat yellow" mustard stage.
+      wheatHeading: { enabled: true, minPlantCover: 0.30, minParallel: 0.40, minVertical: 0.60, minHeadDensity: 6, maxPetalCover: 0.30, mustardCap: 0.35 },
       // Stages below are MEASURED but switched off until real photos give thresholds (see calibration report).
       mustardVegetative: { enabled: false, minGreenCover: 0.5, minBroadLeaf: 0.55, maxCoherence: 0.30 },
       mustardMature: { enabled: false, minBrownCover: 0.35, maxCoherence: 0.25, maxGoldenCover: 0.35 }
@@ -132,7 +141,8 @@
       need: 4,                    // N-of-window votes required to show a crop label
       keep: 3,                    // v0.5: a label ALREADY shown stays while it has this many votes and the latest frame
                                   // is usable (hand shake / one undecided frame); a blurred or empty frame still clears it
-      staleMs: 1500               // no analysed frame for this long → clear label
+      staleMs: 1500,              // no analysed frame for this long → clear label
+      fastFrames: 3, fastScore: 0.85   // v0.9: 3 frames in a row, each scoring ≥ 0.85, also confirm
     }
   };
 
@@ -180,6 +190,13 @@
     // Sobel gradient magnitude and Laplacian on luma
     const mag = new Float32Array(n), GX = new Float32Array(n), GY = new Float32Array(n);
     let lapS = 0, lapS2 = 0, lapN = 0;
+    // v1.0: Laplacian variance per tile of a 4 x 4 grid over the interior pixels
+    const hh = Math.max(0, h - 2), ww = Math.max(0, w - 2), tS = new Float64Array(16), tS2 = new Float64Array(16), tN = new Float64Array(16);
+    const tCol = new Int32Array(Math.max(1, ww)), tRow = new Int32Array(Math.max(1, hh));
+    for (let g = 0; g < 4; g++) {
+      for (let x = Math.floor(g * ww / 4); x < Math.floor((g + 1) * ww / 4); x++) tCol[x] = g;
+      for (let y = Math.floor(g * hh / 4); y < Math.floor((g + 1) * hh / 4); y++) tRow[y] = g;
+    }
     for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
       const i = y * w + x;
       const gx = (Y[i - w + 1] + 2 * Y[i + 1] + Y[i + w + 1]) - (Y[i - w - 1] + 2 * Y[i - 1] + Y[i + w - 1]);
@@ -187,8 +204,12 @@
       mag[i] = Math.sqrt(gx * gx + gy * gy); GX[i] = gx; GY[i] = gy;
       const L = 4 * Y[i] - Y[i - 1] - Y[i + 1] - Y[i - w] - Y[i + w];
       lapS += L; lapS2 += L * L; lapN++;
+      const t = tRow[y - 1] * 4 + tCol[x - 1]; tS[t] += L; tS2[t] += L * L; tN[t]++;
     }
     const lapVar = lapN ? lapS2 / lapN - (lapS / lapN) ** 2 : 0;
+    const tv = []; for (let t = 0; t < 16; t++) tv.push(tN[t] ? tS2[t] / tN[t] - (tS[t] / tN[t]) ** 2 : 0);
+    tv.sort((a, b) => b - a);
+    const lapTop = lapN ? (tv[0] + tv[1] + tv[2] + tv[3]) / 4 : 0;
 
     // vegetation / straw / flower share (anything a crop could be made of)
     let plant = 0;
@@ -201,7 +222,7 @@
       w, h, n, H, S, V, Y, exg, mag, GX, GY, vP95,
       stats: {
         meanLuma: meanY, contrast: Math.sqrt(varY), clipFrac: clip / n,
-        sharpness: lapVar / (varY + 1e-6), plantFrac: plant / n
+        sharpness: lapVar / (varY + 1e-6), sharpTop: lapTop / (varY + 1e-6), plantFrac: plant / n
       }
     };
   }
@@ -326,6 +347,7 @@
     const dull = clusters.length + big >= c.minClusters && !(aggSat >= c.vividSat || aggLift >= c.vividLift);
     const nCl = dull ? 0 : clusters.length + big;   // a textured close-up flower head counts double
     shared.mustardClusters = nCl;
+    shared.mustardDull = dull;
     const yellowFrac = yc / n, meanSat = yc ? satSum / yc : 0;
     const key = soft(nCl, c.minClusters);
     let score = 0.55 * key + 0.2 * soft(yellowFrac, c.fullYellowFrac) + 0.25 * clamp01((meanSat - c.satMin) / 0.2);
@@ -335,6 +357,7 @@
       score, key,
       reason: nCl >= c.minClusters ? `Yellow flower clusters visible (${nCl})`
         : dull ? "Yellow-green clusters, but too dull / not standing out for flowers (wheat or barley ears?)"
+        : yc && nCl ? `Only ${nCl} yellow flower cluster${nCl === 1 ? "" : "s"} – step back so several flower heads fit in the box`
         : yc ? "Some yellow, but not enough separate flower clusters" : "",
       evidence: { clusters: nCl, yellowFrac: +yellowFrac.toFixed(4), meanSat: +meanSat.toFixed(3), clusterSat: +aggSat.toFixed(3), clusterLift: +aggLift.toFixed(3) },
       boxes: (dull ? [] : clusters).map(b => ({ x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1 }))
@@ -547,6 +570,11 @@
     return null;
   }
   /* v0.8: the first failed WHEAT identity check, or null. */
+  function uprightCereal(m, cfg) {
+    const c = cfg.field.wheatHeading;
+    return m.parallelIndex >= c.minParallel && m.verticalIndex >= c.minVertical;
+  }
+
   function wheatGate(m, cfg) {
     const st = cfg.wheat.stubble;
     if (m.goldenCover >= st.minGolden && m.verticalIndex <= st.maxVertical)
@@ -577,6 +605,9 @@
             if (m.petalCover < c.minPetalCover) return { score: 0.4 * soft(m.petalCover, c.minPetalCover), reason: "" };
             const ok = m.petalTexture >= c.minPetalTexture && m.petalSat >= c.minPetalSat;
             const even = m.carpetOccupancy >= cfg.identity.carpet.minOccupancy;   // check 5: an even carpet, not scattered patches
+            if (!ok && uprightCereal(m, cfg))   // v0.9: flat yellow in an upright, parallel canopy = cereal ears
+              return { score: cfg.field.wheatHeading.mustardCap,
+                reason: `Flat yellow-green in an upright grass canopy (parallel index ${m.parallelIndex.toFixed(2)}) – cereal ears, not mustard flowers` };
             return { score: ok && even ? 0.62 + 0.3 * soft(m.petalCover - c.minPetalCover, 0.2) : 0.45,
               reason: !ok ? "Large yellow area, but too flat / pale for flowers"
                 : !even ? "Yellow patches, but not an even flower carpet (weeds / scattered flowers?)"
@@ -634,6 +665,14 @@
               && m.verticalIndex >= c.minVertical && m.petalCover < c.maxPetalCover;
             return { score: ok ? 0.62 : 0,
               reason: ok ? `Upright, parallel green blades (parallel index ${m.parallelIndex.toFixed(2)}) – green wheat-like cereal; barley / oats look alike` : "" };
+          } },
+        { id: "heading", name: "heading – yellow-green ears", cfgKey: "wheatHeading", evaluate(ctx, cfg, sh, m) {
+            const c = cfg.field.wheatHeading;
+            const ok = uprightCereal(m, cfg) && m.greenCover + m.petalCover >= c.minPlantCover
+              && m.headDensity >= c.minHeadDensity && m.petalCover <= c.maxPetalCover
+              && (!!sh.mustardDull || m.petalCover < cfg.field.wheatVegetative.maxPetalCover);
+            return { score: ok ? 0.62 : 0,
+              reason: ok ? `Upright, parallel canopy with dull yellow-green grain heads (parallel index ${m.parallelIndex.toFixed(2)}) – heading wheat-like cereal; barley / oats look alike` : "" };
           } }
       ]
     },
@@ -671,16 +710,87 @@
   /* ------------------------------------------------------------------ */
   /* One frame → one vote                                                */
   /* ------------------------------------------------------------------ */
+  /** v1.0: a green field with no flowers or ears cannot be confirmed; say so instead of "move closer". */
+  function leafHint(m, cfg) {
+    const c = cfg.leafHint;
+    if (m.greenCover < c.minGreen || m.petalCover >= c.maxPetal) return null;
+    return "Green crop with no flowers or ears yet – young wheat and mustard before flowering cannot be told apart reliably; " +
+      "point down at a few plants from about 1 m, or check again once the crop flowers / forms ears";
+  }
+
+  /** Haze floor (1st percentile of min(R,G,B)), white point (99.5th percentile of max(R,G,B)) and the 95th percentile of
+      saturation over pixels brighter than 0.2; all from 256-bin histograms, in 0..1. */
+  function colourStats(img) {
+    const d = img.data, n = img.width * img.height, hMn = new Float64Array(256), hMx = new Float64Array(256), hS = new Float64Array(256);
+    let lit = 0;
+    for (let i = 0; i < n; i++) {
+      const r = d[4 * i], g = d[4 * i + 1], b = d[4 * i + 2], mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+      hMn[mn]++; hMx[mx]++;
+      if (mx > 51) { hS[Math.floor((mx - mn) / mx * 255)]++; lit++; }
+    }
+    const pct = (hist, q, tot) => { if (!tot) return 0; let a = 0; for (let k = 0; k < 256; k++) { a += hist[k]; if (a >= q * tot) return k / 255; } return 1; };
+    return { haze: pct(hMn, 0.01, n), white: pct(hMx, 0.995, n), sat95: pct(hS, 0.95, lit) };
+  }
+
+  /** v1.0: null for a normal frame; for a hazy / dim / faded one, a re-coloured copy and what was wrong. */
+  function colourFix(img, cfg) {
+    const c = cfg.colourFix, st = colourStats(img);
+    const why = st.haze >= c.minHaze ? "fog / haze" : st.white <= c.maxWhite ? "dim light" : st.sat95 <= c.maxSat95 ? "dull colours" : null;
+    if (!c.enabled || why === null || st.white - st.haze < c.minRange) return null;
+    const n = img.width * img.height, d = img.data, x = new Float64Array(3 * n), span = st.white - st.haze;
+    const tmp = { data: new Uint8ClampedArray(4 * n), width: img.width, height: img.height };
+    for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) {
+      const v = clamp01((d[4 * i + k] / 255 - st.haze) / span);
+      x[3 * i + k] = v; tmp.data[4 * i + k] = Math.floor(v * 255 + 0.5);
+    }
+    const s2 = colourStats(tmp).sat95;
+    const f = s2 > 0 ? Math.min(c.maxSatGain, Math.max(1, c.satTarget / s2)) : 1;
+    const out = { data: new Uint8ClampedArray(4 * n), width: img.width, height: img.height };
+    for (let i = 0; i < n; i++) {
+      const g = (x[3 * i] + x[3 * i + 1] + x[3 * i + 2]) / 3;
+      for (let k = 0; k < 3; k++) { const v = f > 1 ? g + (x[3 * i + k] - g) * f : x[3 * i + k]; out.data[4 * i + k] = Math.floor(clamp01(v) * 255 + 0.5); }
+      out.data[4 * i + 3] = 255;
+    }
+    return { img: out, why };
+  }
+
+  /** img: ImageData of the crop (resampled to analysisSize already).
+      v1.0: an Uncertain frame with fog / dim light / dull colours gets one second look after colour correction. */
   function analyzeFrame(img, userCfg) {
     const cfg = mergeConfig(DEFAULT_CONFIG, userCfg);
     const t0 = (typeof performance !== "undefined" ? performance : Date).now();
+    let r = analyzeOnce(img, cfg);
+    if (r.usable && r.vote === "none") {
+      const fx = colourFix(img, cfg);
+      if (fx) {
+        const r2 = analyzeOnce(fx.img, cfg);
+        if (r2.vote !== "none") { r2.reason += " (after correcting " + fx.why + ")"; r2.colourFixed = fx.why; r2.quality = r.quality; r = r2; }
+      }
+    }
+    r.ms = +(((typeof performance !== "undefined" ? performance : Date).now()) - t0).toFixed(1);
+    return r;
+  }
+
+  /** v1.0 live camera: the guide box (what the user points at) and the field below the horizon of the whole frame.
+      One crop -> that crop; two different crops -> Uncertain (mixed); only the box decides when the field is unusable. */
+  function combineViews(box, field) {
+    if (!field || !field.usable) return Object.assign({}, box, { view: "box" });
+    const bv = box.vote, fv = field.vote;
+    if (bv !== "none" && fv !== "none" && bv !== fv)
+      return Object.assign({}, box, { vote: "none", stage: null, view: "both",
+        reason: `Box looks like ${bv}, the wider field like ${fv} – mixed or boundary view, point at one crop` });
+    if (bv !== "none" || fv === "none") return Object.assign({}, box, { view: "box" });
+    return Object.assign({}, field, { view: "field", reason: "Whole field view: " + field.reason });
+  }
+
+  function analyzeOnce(img, cfg) {
     const ctx = computeContext(img), q = cfg.quality, s = ctx.stats;
     const out = { rulesVersion: RULES_VERSION, size: [ctx.w, ctx.h], quality: s, usable: true, vote: "none", stage: null, scores: {}, crops: {}, measurements: null, reason: "" };
     const fail = msg => { out.usable = false; out.reason = msg; };
     if (s.meanLuma < q.minMeanLuma) fail("Too dark – move to better light");
     else if (s.meanLuma > q.maxMeanLuma || s.clipFrac > q.maxClipFrac) fail("Too bright / glare – shade the lens or change angle");
     else if (s.contrast < q.minContrast) fail("Nothing to measure – point at the crop");
-    else if (s.sharpness < q.minSharpness) fail("Blurred – hold steady and let the camera focus");
+    else if (s.sharpness < q.minSharpness && s.sharpTop < q.minSharpTop) fail("Blurred – hold steady and let the camera focus");
     else if (s.plantFrac < q.minPlantFrac) fail("Little plant material in the box – point at the crop");
     if (out.usable) {
       const shared = {};
@@ -698,10 +808,9 @@
       else if (strong.length === 1) out.reason = "Conflicting cues – " + out.crops[top].reason.toLowerCase();
       else {
         const hint = names.map(k => out.crops[k].reason).filter(Boolean)[0];
-        out.reason = "Move closer and point at a flower or grain head" + (hint ? " (" + hint.toLowerCase() + ")" : "");
+        out.reason = leafHint(m, cfg) || ("Move closer and point at a flower or grain head" + (hint ? " (" + hint.toLowerCase() + ")" : ""));
       }
     }
-    out.ms = +(((typeof performance !== "undefined" ? performance : Date).now()) - t0).toFixed(1);
     return out;
   }
 
@@ -715,11 +824,15 @@
       const c = this.cfg;
       if (this.lastT != null && tMs - this.lastT > c.staleMs) this.hist = [];   // gap → evidence is stale
       this.lastT = tMs;
-      this.hist.push({ vote: frame.vote, reason: frame.reason, stage: frame.stage, usable: frame.usable !== false });
+      this.hist.push({ vote: frame.vote, reason: frame.reason, stage: frame.stage, usable: frame.usable !== false,
+        score: frame.vote !== "none" ? ((frame.scores || {})[frame.vote] || 0) : 0 });
       if (this.hist.length > c.window) this.hist.shift();
       const counts = {}; for (const h of this.hist) counts[h.vote] = (counts[h.vote] || 0) + 1;
       let label = "uncertain";
       for (const k of Object.keys(counts)) if (k !== "none" && counts[k] >= c.need) label = k;
+      const fast = c.fastFrames ? this.hist.slice(-c.fastFrames) : [];   // v0.9: a run of very confident frames
+      if (label === "uncertain" && fast.length === c.fastFrames && fast[0].vote !== "none"
+          && fast.every(h => h.vote === fast[0].vote && h.score >= c.fastScore)) label = fast[0].vote;
       if (label === "uncertain" && this.current !== "uncertain" && frame.usable !== false && (counts[this.current] || 0) >= (c.keep || c.need)) label = this.current;
       const lv = frame.vote;   // a fresh vote for a DIFFERENT crop drops the old label at once
       if (label !== "uncertain" && lv !== "none" && lv !== label) label = "uncertain";
@@ -746,5 +859,5 @@
     return d === stableLabel ? { status: "consistent", action: "none" } : { status: "possible_mismatch", action: "independent_review" };
   }
 
-  return { RULES_VERSION, DEFAULT_CONFIG, CROPS, mergeConfig, computeContext, analyzeFrame, Stabilizer, compareWithDeclaration, stageName, _internal: { components, boxMean, morph, axisPeriodicity, measure } };
+  return { RULES_VERSION, DEFAULT_CONFIG, CROPS, mergeConfig, computeContext, analyzeFrame, combineViews, Stabilizer, compareWithDeclaration, stageName, _internal: { colourStats, colourFix, components, boxMean, morph, axisPeriodicity, measure } };
 });
