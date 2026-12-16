@@ -18,7 +18,7 @@
 })(typeof self !== "undefined" ? self : this, function () {
   "use strict";
 
-  const RULES_VERSION = "1.0.0-provisional";
+  const RULES_VERSION = "1.1.0-provisional";
 
   /* ------------------------------------------------------------------ */
   /* Configuration (all tunable)                                         */
@@ -84,6 +84,10 @@
       // v0.7 BROAD-LEAF VETO: grain heads need a grass canopy (parallel blades). In a broad-leaf canopy
       // (parallelIndex < maxParallel) that is not a ripe golden field, "heads" are stems, pods or fence wires.
       leafVeto: { maxParallel: 0.18, maxGolden: 0.30 },
+      // v1.1 SPARSE-HEAD VETO: a wheat close-up shows many ears; one or two elongated shapes in a frame with almost no
+      // head texture (headDensity < minHeadDensity per 10k px) are pods, stems or a flower spike, not wheat ears. Ripe golden frames
+      // (goldenCover >= leafVeto.maxGolden) are exempt, like the leaf veto.
+      sparseVeto: { minHeadDensity: 1.4 },
       // v0.8 WHEAT IDENTITY CHECK W1 (WHEAT_CHECKS.md): golden + edges mostly lying flat → cut straw (stubble)
       stubble: { minGolden: 0.50, maxVertical: 0.40 }
     },
@@ -131,7 +135,9 @@
       warm: { satMin: 0.30, valMin: 0.25, maxShare: 0.50 },                               // check 8: hue ≤ 40° or ≥ 340°
       cap: 0.35
     },
-    sunflower: { minDiscs: 4, fullDiscs: 16 },
+    // v1.1 STRAW VETO: sunflower plants carry big green leaves; "discs" in a straw-coloured frame with almost no green
+    // (goldenCover >= minGolden and greenCover < maxGreen) are shadows between ripe cereal ears.
+    sunflower: { minDiscs: 4, fullDiscs: 16, strawVeto: { minGolden: 0.15, maxGreen: 0.08 } },
     decision: {
       accept: 0.60,               // a crop score at or above this is a vote for that crop…
       rivalMax: 0.40              // …only if every other crop scores below this
@@ -648,6 +654,9 @@
             if (r.score > cfg.wheat.singleHeadMaxScore && m.parallelIndex < v.maxParallel && m.goldenCover < v.maxGolden)
               Object.assign(r, { score: cfg.wheat.singleHeadMaxScore, boxes: [],
                 reason: `Elongated shapes, but among broad leaves (parallel index ${m.parallelIndex.toFixed(2)}) – stems, pods or wires, not wheat ears` });
+            else if (r.score > cfg.wheat.singleHeadMaxScore && m.headDensity < cfg.wheat.sparseVeto.minHeadDensity && m.goldenCover < v.maxGolden)
+              Object.assign(r, { score: cfg.wheat.singleHeadMaxScore, boxes: [],
+                reason: "Only a few long shapes and almost no ear texture – pods, stems or a flower spike, not a wheat crop" });
             return r;
           } },
         { id: "ripe_field", name: "ripe – golden head texture", evaluate(ctx, cfg, sh, m) {
@@ -680,7 +689,9 @@
       label: "Likely sunflower",
       stages: [
         { id: "heads_discs", name: "flower heads – dark centre discs", evaluate(ctx, cfg, sh, m) {
-            const c = cfg.sunflower, d = m.discs;
+            const c = cfg.sunflower, d = m.discs, sv = c.strawVeto;
+            if (d >= c.minDiscs && m.goldenCover >= sv.minGolden && m.greenCover < sv.maxGreen)
+              return { score: 0.35, reason: "Dark spots in a ripe straw-coloured field with no green leaves – shadows between ears, not sunflowers" };
             return d >= c.minDiscs
               ? { score: 0.62 + 0.3 * soft(d - c.minDiscs, c.fullDiscs - c.minDiscs), reason: `Large yellow flowers with dark centre discs (${d})`, boxes: sh.discBoxes }
               : { score: 0.35 * soft(d, c.minDiscs), reason: "" };

@@ -8,7 +8,7 @@ analysed, and overwritten. Nothing is saved or uploaded.
 > Status: **demo / provisional rules.** The thresholds are hand-set and checked on synthetic frames, 696 freely
 > licensed web photos and **one real field video** (v0.7). v0.8 adds the wheat checks
 > ([`WHEAT_CHECKS.md`](WHEAT_CHECKS.md)); v0.9 (live-camera fixes) and v1.0 (open-field fixes: live box + field
-> view, fog / dim / faded-colour second look, close-up blur check) are below. Known blind spots are in
+> view, fog / dim / faded-colour second look, close-up blur check) and v1.1 (pod and straw checks) are below. Known blind spots are in
 > [`VULNERABILITIES.md`](VULNERABILITIES.md). More field footage is needed before anyone relies on the
 > output. A rule score is not a calibrated probability.
 >
@@ -29,6 +29,7 @@ analysed, and overwritten. Nothing is saved or uploaded.
 | `VULNERABILITIES.md` | Where the detector fails: blind spots by plant part and stage, a stress test of light, angle, focus and framing, and the fixes in order of value |
 | `web/crop_rules.js` | **All classification logic.** Pure functions with no DOM. Runs in the browser and in Node. |
 | `web/live.js` | Capture UI only: camera, clip playback, clip scan and image batch, all feeding the same `analyzeFrame()` |
+| `web/field_check.js`, `web/field_ui.js` | Guided field check: three photos, comparison with the declaration, crop calendar. Formulas, sources and limits in [`FIELD_CHECK.md`](FIELD_CHECK.md). Logic and page code are separate files. |
 | `web/dashboard_crop.js` | Adds a **Wheat vs mustard** card to the dashboard's photo result. It wraps the dashboard's `render()` and reuses its horizon, so only the field region is analysed. |
 | `web/index.html` | Copy of the mentor's dashboard with a *Live crop check* panel added at the top and the card slot added under *Result*. The dashboard's own code is unchanged. |
 | `reference/Land Categorisation Detection Model.html` | Mentor's original file, untouched |
@@ -50,6 +51,11 @@ python3 -m http.server 8765 --bind 127.0.0.1
 Open **http://localhost:8765/web/index.html** in Chrome, click **Start camera** and allow access.
 Hold a flower or grain head inside the white box. When the label is stable the box turns green.
 Yellow boxes mark flower clusters, and cyan boxes mark grain heads.
+
+**Field check (three photos):** next to the live view, take a wide, a plant and a close-up photo of one field. At least
+two must show the same crop and none another. Then choose the declared crop, state and, if known, the sowing date. The page
+says whether the photos support the declaration, do not match it, or do not show enough, and when to visit again if it is
+too early. See [`FIELD_CHECK.md`](FIELD_CHECK.md). Not tested in a real field yet.
 
 **Field photos:** use the dashboard's *Drop a field photo here* box as before. The *Result* card now
 starts with **WHEAT vs MUSTARD**, followed by the growth-stage scores and every measurement.
@@ -76,7 +82,7 @@ Recorded footage uses the same rules. Open **Test on recorded footage**:
    `DEFAULT_CONFIG` (`crop_rules.js`). Then switch on a stage that is currently off by setting `enabled: true`.
 4. Re-run on the held-out fields. Those numbers are the honest ones.
 
-Synthetic tests (Node ≥ 18, no packages):
+Field check tests: `node tests/run_field_check.js`. Synthetic tests (Node ≥ 18, no packages):
 
 ```bash
 node tests/run_synthetic.js --sweep
@@ -129,6 +135,10 @@ Steps for every frame or photo:
    spikelet structure along its main axis**: the first autocorrelation peak of the axis profile
    must be ≥ 0.25 at a lag of 0.3–1.2 × head width. One lone head must also be ≥ 40 px long.
    Two or more heads give full support. Colour is only weak support.
+   Vetoes: heads among broad leaves (v0.7), and **v1.1** a frame with almost no ear texture (head density < 1.4 per
+   10k px, not ripe golden) – a few long shapes there are mustard pods, stems or a flower spike, not a wheat crop.
+   **v1.1 sunflower straw check:** dark "discs" in a straw-coloured frame (golden ≥ 15 %) with almost no green
+   (< 8 %) are shadows between ripe ears; sunflower plants always carry big green leaves.
 4. **Per-frame vote.** A crop gets the vote if its score is ≥ 0.60 and every other crop scores < 0.40.
    If both crops are strong, or one is strong and the other is in between, the frame is "mixed / conflicting" and gets no vote.
 5. **Colour second look (v1.0).** A usable frame that got no vote is analysed once more after colour correction, but
@@ -514,11 +524,36 @@ Tested and rejected: lowering the flower-carpet saturation bar (0.76 → 0.66) g
 photos mustard; a leaf-colour limit for mustard (look-alikes have deeper green leaves) loses more mustard than it saves;
 a stricter bar for field-only live decisions removes 1–3 wrong answers and loses 25–30 right ones.
 
-Checks: synthetic tests 60 / 60; Python = JS on 140 synthetic frames, 124 stage photos and 240 fogged / dim / faded /
+Checks (v1.1): synthetic tests 60 / 60; Python = JS on 140 synthetic frames and 409 photos (stages, open field,
+mustard, wheat sets). v1.0: 124 stage photos and 240 fogged / dim / faded /
 warm photos (47 of them decided after colour correction). Results files: `*_results_python_v1.0.csv`,
 `verify-samples/*/baseline_results_v1.0.csv`. New photos: `verify-samples/new-commons-open-field-2026-12-16/` (32 wheat
-field photos with credits; the 47 open-field mustard photos were used for testing only, because their per-file credits
-could not be matched reliably).
+field photos and 37 mustard field photos with credits, matched to their source by file hash).
+
+### v1.1 (16 Dec 2026): fewer wrong crops
+
+Each wrong answer on a real wheat or mustard photo was listed and grouped, and each group was given a formula and
+tested on all 949 photos in 7 lighting conditions. Kept:
+
+- **Pod check:** mustard pods and stems read as "grain heads" when there are only a few long shapes and almost no
+  ear texture in the frame (head density < 1.4 per 10k px). Real wheat close-ups never fell below that (0 of 173).
+- **Straw check:** ripe golden wheat was called sunflower because shadows between the ears look like dark discs.
+  Sunflower needs green leaves, so discs in a straw-coloured frame without green are no longer sunflower.
+
+| v1.0 → v1.1, wrong crop answers | v1.0 | v1.1 | correct v1.0 → v1.1 |
+|---|---|---|---|
+| Wheat photos (200), live view | 11 | **8** | 100 → 101 |
+| Wheat photos (200), centre box | 6 | **2** | 78 → 78 |
+| Mustard photos (306), field, normal / warm light | 14 / 42 | **12 / 38** | 166 / 100 → same |
+| Mustard photos (306), live view | 25 | 24 | 178 → 178 |
+| Real field video, 50 frames (whole) | 1 | **0** | 43 → 44 |
+| Open-field wheat (32), live view | 2 | 2 | 10 → 11 |
+| Look-alikes (314), field, 6 light conditions | 676 | **671** | |
+
+Small cost: in simulated dim / cool light 1 wheat photo of 200 drops from correct to Uncertain.
+
+Tested and rejected in v1.1: flat / dim "flower clusters" as soil (young wheat on sandy or cracked soil is called
+mustard): at every threshold it loses 3–5 mustard photos for each wheat photo it fixes, so it stays a known limitation.
 
 ## Not verified yet
 

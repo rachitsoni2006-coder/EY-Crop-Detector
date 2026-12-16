@@ -1,4 +1,4 @@
-"""Wheat vs mustard detector – ONE-FILE version for Pydroid 3 (Android).   Rules 1.0.0-provisional
+"""Wheat vs mustard detector – ONE-FILE version for Pydroid 3 (Android).   Rules 1.1.0-provisional
 
 How to run on the phone:
   1. Pydroid 3 -> menu -> Pip -> install: numpy, pillow, opencv-python
@@ -32,7 +32,7 @@ from decimal import Decimal, ROUND_HALF_UP
 
 import numpy as np
 
-RULES_VERSION = "1.0.0-provisional"
+RULES_VERSION = "1.1.0-provisional"
 
 # --------------------------------------------------------------------------
 # Configuration (all tunable) - identical to DEFAULT_CONFIG in crop_rules.js
@@ -65,6 +65,10 @@ DEFAULT_CONFIG = {
         # v0.7 BROAD-LEAF VETO: grain heads need a grass canopy (parallel blades). In a broad-leaf canopy
         # (parallelIndex < maxParallel) that is not a ripe golden field, "heads" are stems, pods or fence wires.
         "leafVeto": {"maxParallel": 0.18, "maxGolden": 0.30},
+        # v1.1 SPARSE-HEAD VETO: a wheat close-up shows many ears; one or two elongated shapes in a frame with almost no
+        # head texture (headDensity < minHeadDensity per 10k px) are pods, stems or a flower spike, not wheat ears. Ripe golden frames
+        # (goldenCover >= leafVeto.maxGolden) are exempt, like the leaf veto.
+        "sparseVeto": {"minHeadDensity": 1.4},
         # v0.8 WHEAT IDENTITY CHECKS (WHEAT_CHECKS.md)
         "stubble": {"minGolden": 0.50, "maxVertical": 0.40},   # golden + edges mostly lying flat -> cut straw
     },
@@ -108,7 +112,9 @@ DEFAULT_CONFIG = {
         "warm": {"satMin": 0.30, "valMin": 0.25, "maxShare": 0.50},                                     # 8
         "cap": 0.35,
     },
-    "sunflower": {"minDiscs": 4, "fullDiscs": 16},
+    # v1.1 STRAW VETO: sunflower plants carry big green leaves; "discs" in a straw-coloured frame with almost no green
+    # (goldenCover >= minGolden and greenCover < maxGreen) are shadows between ripe cereal ears.
+    "sunflower": {"minDiscs": 4, "fullDiscs": 16, "strawVeto": {"minGolden": 0.15, "maxGreen": 0.08}},
     # v1.0 LEAF-STAGE HINTS (no vote): say WHY a green field without flowers or ears stays Uncertain
     "leafHint": {"minGreen": 0.50, "maxPetal": 0.03},
     "decision": {"accept": 0.60, "rivalMax": 0.40},
@@ -755,6 +761,10 @@ def _wheat_heads(ctx, cfg, sh, m):
     if r["score"] > cfg["wheat"]["singleHeadMaxScore"] and m["parallelIndex"] < v["maxParallel"] and m["goldenCover"] < v["maxGolden"]:
         r.update(score=cfg["wheat"]["singleHeadMaxScore"], boxes=[],
                  reason=f"Elongated shapes, but among broad leaves (parallel index {js_fixed_str(m['parallelIndex'], 2)}) – stems, pods or wires, not wheat ears")
+    elif (r["score"] > cfg["wheat"]["singleHeadMaxScore"] and m["headDensity"] < cfg["wheat"]["sparseVeto"]["minHeadDensity"]
+          and m["goldenCover"] < v["maxGolden"]):
+        r.update(score=cfg["wheat"]["singleHeadMaxScore"], boxes=[],
+                 reason="Only a few long shapes and almost no ear texture – pods, stems or a flower spike, not a wheat crop")
     return r
 
 
@@ -813,6 +823,9 @@ def wheat_gate(m, cfg):
 
 def _sunflower_heads(ctx, cfg, sh, m):
     c, d = cfg["sunflower"], m["discs"]
+    sv = c["strawVeto"]
+    if d >= c["minDiscs"] and m["goldenCover"] >= sv["minGolden"] and m["greenCover"] < sv["maxGreen"]:
+        return {"score": 0.35, "reason": "Dark spots in a ripe straw-coloured field with no green leaves – shadows between ears, not sunflowers"}
     if d >= c["minDiscs"]:
         return {"score": 0.62 + 0.3 * soft(d - c["minDiscs"], c["fullDiscs"] - c["minDiscs"]),
                 "reason": f"Large yellow flowers with dark centre discs ({d})", "boxes": sh["discBoxes"]}
@@ -1225,7 +1238,7 @@ def check_folder(folder, region="field", csv_path=None):
     for i, p in enumerate(files, 1):
         rel = os.path.relpath(p, folder)
         try:
-            r = cr.analyze_photo(p, region)
+            r = cr.analyze_live(p) if region == "live" else cr.analyze_photo(p, region)
         except Exception as e:                      # unreadable / corrupt file
             rows.append({"file": rel, "result": "unreadable", "verdict": "", "reason": str(e)})
             print(f"[{i}/{len(files)}] {rel}: unreadable ({e})")

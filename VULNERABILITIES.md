@@ -129,6 +129,11 @@ says it cannot be confirmed (#6 is still open: no leaf-stage rule is safe enough
 `README.md`. Still open: #3, #5, #6, #7, #8 (young wheat on sandy soil is still called mustard, 2 of 32 new
 open-field wheat photos), #9 (pods → wheat, 15 photos in the live box), #10.
 
+v1.1 (16 Dec): pods with almost no ear texture are no longer wheat (part of #9; green pods in a dense pod canopy are
+still called wheat), and ripe golden wheat is no longer called sunflower when the frame has no green. Wheat wrong
+answers in the live view 11 → 8 of 200. Soil between young wheat rows read as mustard flowers was tested again with
+cluster texture and brightness: not separable without losing more mustard (#8 stays open).
+
 | # | Fix | Expected effect |
 |---|---|---|
 | 1 | Colour normalisation before the rules (grey-world white balance, saturation scaled to the frame's 95th percentile) | recovers mustard in overcast, warm, faded and hazy light |
