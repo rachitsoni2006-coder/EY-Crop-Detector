@@ -68,7 +68,7 @@ The files `baseline_results_v1.0.csv` (and the older `…v0.9.csv`, `…v0.8.csv
 | `field-video-2026-12-10/` (50) | 0 / 44 / 6 | **42 / 7 / 1** | 42 / 7 / 1 | 42 / 7 / 1 | 43 / 6 / 1 |
 | `new-commons-wheat-2026-12-12/` (159) | – | 79 / 45 / 35 | 79 / 43 / 37 | 77 / 42 / 40 | 79 / 38 / 42 |
 | `new-commons-stages-2026-12-14/` (124) | – | – | 37 / 81 / 6 | 39 / 79 / 6 | 43 / 73 / 8 (live view 55 / 57 / 12) |
-| `new-commons-open-field-2026-12-16/` (32 wheat) | – | – | – | 5 / 26 / 1 | 5 / 26 / 1 (live view 10 / 20 / 2) |
+| `new-commons-open-field-2026-12-16/` (32 wheat + 37 mustard) | – | – | – | – | v1.1 live view: wheat 11 / 19 / 2, mustard 23 / 13 / 1 (`baseline_results_v1.1.csv`) |
 
 In the wheat set, v0.8 finds more wheat (14 → 17 of 62 correct, 3 → 2 wrong) and rejects more stubble, but calls more
 barley, rye and oats wheat. See `WHEAT_CHECKS.md`.

@@ -76,15 +76,12 @@
   function msg(t) { $("lv_msg").textContent = t; }
   function show(st, r) {
     const el = $("lv_label");
-    if (!st) { el.textContent = "Uncertain"; el.className = "res c-unc"; $("lv_reason").textContent = "Point the box at a flower or grain head"; $("lv_dbg").textContent = ""; $("lv_decl_out").textContent = ""; lastStable = null; return; }
+    if (!st) { el.textContent = "Uncertain"; el.className = "res c-unc"; $("lv_reason").textContent = "Point the box at a flower or grain head"; $("lv_dbg").textContent = ""; lastStable = null; return; }
     lastStable = st;
     el.textContent = st.display; el.className = "res " + (st.label === "uncertain" ? "c-unc" : "c-crop");
     $("lv_reason").textContent = st.stage ? `${st.reason} (${st.stage})` : st.reason;
     const q = r.quality, f = v => v.toFixed(2);
     $("lv_dbg").textContent = `view ${r.view || "box"} · votes [${st.votes.join(", ")}] · scores ${JSON.stringify(r.scores)} · luma ${f(q.meanLuma)} clip ${f(q.clipFrac)} contrast ${f(q.contrast)} sharp ${f(q.sharpness)} plant ${f(q.plantFrac)} · ${r.ms} ms/frame`;
-    const d = $("lv_decl").value;
-    if (d) { const c = CR.compareWithDeclaration(d, st.label); $("lv_decl_out").textContent = `Declared ${d}: ${c.status.replace("_", " ")}${c.action !== "none" ? " → send to independent review" : ""}${c.note ? " (" + c.note + ")" : ""}`; }
-    else $("lv_decl_out").textContent = "";
   }
   function clearOv() { ov.getContext("2d").clearRect(0, 0, ov.width, ov.height); }
   function draw() {
@@ -240,5 +237,15 @@
   $("lv_csv").onclick = csv;
   $("lv_ver").textContent = CR.RULES_VERSION;
   show(null, null);
-  window.LiveCrop = { startCamera, playClip, scanClip, scanImages, stopAll, get lastResult() { return last && last.r; }, get stable() { return lastStable; } };
+  /* Guided field check (field_ui.js): one analysed frame for a chosen region. Same preparation as the live view. */
+  function analyzeRegion(src, w, h, region) {
+    if (region === "live") return analyzeLive(src, w, h).r;
+    if (region === "box") return CR.analyzeFrame(grab(src, w, h, false).img);
+    const k = Math.min(1, 512 / Math.max(w, h)), sw = Math.round(w * k), sh = Math.round(h * k);
+    const c = document.createElement("canvas"); c.width = sw; c.height = sh; c.getContext("2d").drawImage(src, 0, 0, sw, sh);
+    const hy = Math.max(0, Math.min(sh - 16, Math.round(fieldHorizon(c))));
+    return CR.analyzeFrame(grabRect(c, { x: 0, y: hy, w: sw, h: sh - hy }).img);
+  }
+  const cameraReady = () => !!stream && !!video.videoWidth && !video.paused && video.readyState >= 2;
+  window.LiveCrop = { analyzeRegion, cameraReady, video, startCamera, playClip, scanClip, scanImages, stopAll, get lastResult() { return last && last.r; }, get stable() { return lastStable; } };
 })();

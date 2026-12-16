@@ -87,7 +87,8 @@ function runSeq(name, frames, wants, dtMs = 200, userCfg) {
   console.log(`${ok ? "PASS" : "FAIL"}  ${name}\n      got : ${got.join(" ")}\n      want: ${wants.join(" ")}`);
   return st;
 }
-const M = scenes.mustard(1), W = scenes.wheatGreen(2), E = scenes.emptyWall(7), B = variants.blurred(scenes.mustard(1)), Y = scenes.broadLeaves(19);
+// v1.1: W is a ripe-ear frame (score 1.00); the drawn green ears now score 0.62 (sparse-head veto), too low for the fast path
+const M = scenes.mustard(1), W = scenes.wheatRipe(3), E = scenes.emptyWall(7), B = variants.blurred(scenes.mustard(1)), Y = scenes.broadLeaves(19);
 const U = "uncertain";
 // the synthetic crops score >= 0.85, so 3 frames in a row confirm (v0.9 fast path)
 runSeq("mustard settles, then camera moves away", [M, M, M, M, M, E, E, E], [U, U, "mustard", "mustard", "mustard", "mustard", U, U]);

@@ -48,6 +48,14 @@ canvas.ch{width:100%;height:150px;display:block}
 .zN{color:#1d7a2e;font-weight:700}.zM{color:#b36b00;font-weight:700}.zF{color:#b03030;font-weight:700}
 #zctl{margin:.4rem 0;font-size:.82rem}#zctl input[type=number]{width:60px}#zctl label{margin-right:10px;white-space:nowrap}
 #lv_msg:empty{display:none}
+#fc{margin-bottom:12px}@media(max-width:700px){#fc{border-top:1px solid var(--line);padding-top:12px}}#fc_msg:empty{display:none}
+#fc_steps{list-style:none;display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:0;padding:0}
+#fc_steps button{width:100%;height:100%;text-align:left;padding:8px;line-height:1.35}#fc_steps small{display:block;color:var(--mut)}
+#fc_steps .now{border-color:var(--g);box-shadow:inset 0 0 0 1px var(--g)}#fc_steps .done{background:#d8f0d2}#fc_steps .redo{background:#f6d4d4}
+#fc_how{margin:8px 0 0}#fc .pri{padding:9px 16px}#fc button:disabled{opacity:.55;cursor:default}
+.fc_file input{max-width:210px}.fc_form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:12px}
+.fc_form label{font-size:.82rem}.fc_form select,.fc_form input{display:block;width:100%;margin-top:3px;font:inherit;border:1px solid var(--line);background:#f4f7f3;border-radius:8px;padding:7px 9px}
+#fc_res .res{margin:10px 0 4px}#fc_res p,#fc_cal p{margin:4px 0}#fc_cal h3,#fc_res h3{font-size:.85rem;margin:12px 0 2px}
 </style>
 </head>
 <body>
@@ -71,12 +79,30 @@ canvas.ch{width:100%;height:150px;display:block}
     <label><input type="checkbox" id="lv_show" checked> show detections</label>
    </div>
    <div id="lv_msg" class="warn"></div>
+   <div id="lv_label" class="res c-unc" style="margin-top:8px">Uncertain</div>
+   <p id="lv_reason" style="font-size:1rem;margin:4px 0 10px"></p>
   </div>
   <div>
-   <div id="lv_label" class="res c-unc">Uncertain</div>
-   <p id="lv_reason" style="font-size:1rem;margin:4px 0 10px"></p>
+   <div id="fc">
+    <h2>Field check – three photos of one field</h2>
+    <ol id="fc_steps"></ol>
+    <p id="fc_how" aria-live="polite"></p>
+    <div class="row">
+     <button id="fc_take" class="pri">Take photo</button>
+     <label class="fc_file">or choose a photo <input type="file" id="fc_file" accept="image/*"></label>
+     <button id="fc_reset">Start again</button>
+    </div>
+    <div id="fc_msg" class="warn" role="alert"></div>
+    <div id="fc_res" aria-live="polite"></div>
+    <div class="fc_form">
+     <label>Declared crop <select id="fc_decl"><option value="">Choose</option><option value="wheat">Wheat</option><option value="mustard">Mustard</option><option value="saffron">Saffron</option><option value="rice">Rice</option></select></label>
+     <label>State <select id="fc_state"><option value="">Choose</option></select></label>
+     <label>Visit date <input type="date" id="fc_date"></label>
+     <label>Sowing date, if known <input type="date" id="fc_sown"></label>
+    </div>
+    <div id="fc_cal" aria-live="polite"></div>
+   </div>
    <p class="small" id="lv_dbg" style="font-family:ui-monospace,monospace;word-break:break-word"></p>
-   <div class="row"><label>Declared crop (optional, review demo) <select id="lv_decl"><option value="">–</option><option>wheat</option><option>mustard</option><option>saffron</option><option>rice</option></select></label> <b id="lv_decl_out"></b></div>
    <details><summary>Test on recorded footage (same rules)</summary>
     <div class="row"><label>Play a clip live: <input type="file" id="lv_clip" accept="video/*"></label></div>
     <div class="row"><label>Scan a clip frame-by-frame: <input type="file" id="lv_scan" accept="video/*"></label></div>
@@ -87,7 +113,7 @@ canvas.ch{width:100%;height:150px;display:block}
     <div class="tw" id="lv_table"></div>
     <div id="lv_report"></div>
    </details>
-   <p class="note">Point the box at a <b>mustard flower</b> or a <b>wheat grain head</b> (close-up), or at a flowering mustard / ripe wheat field (field view). A crop label appears only when 4 of the last 5 analysed frames agree. Rules v<span id="lv_ver"></span> are provisional, hand-set thresholds tested on synthetic frames and 217 web photos, not yet on field footage – not a calibrated probability. Yellow alone is never enough for mustard: sunflower-like dark discs, many-ray flowers, orange tones and warm light are refused. Early green growth, non-flowering mustard, mixed scenes, glare and motion blur are expected to stay <i>Uncertain</i>. A mismatch with a declaration is a reason to review the evidence, not proof of fraud. Frames are analysed in memory and never stored.</p>
+   <p class="note">Point the box at a <b>mustard flower</b> or a <b>wheat grain head</b> (close-up), or at a flowering mustard / ripe wheat field (field view). A crop label appears only when 4 of the last 5 analysed frames agree. Rules v<span id="lv_ver"></span> are provisional, hand-set thresholds tested on about 950 web photos and one real field video – not a calibrated probability. Yellow alone is never enough for mustard: sunflower-like dark discs, many-ray flowers, orange tones and warm light are refused. Early green growth, non-flowering mustard, mixed scenes, glare and motion blur are expected to stay <i>Uncertain</i>. A mismatch with a declaration is a reason to review the evidence, not proof of fraud. Frames are analysed in memory and never stored.</p>
   </div>
  </div>
 </section>
@@ -914,7 +940,9 @@ dbLoad();renderSamples();if(DB.model)showTrainOut();
 window.LL={analyzeData,ZP,analyzeZones,prepare,buildMask,features,detectHorizon,DB,trainAll,predictModel,heuristic};
 </script>
 <script src="crop_rules.js"></script>
+<script src="field_check.js"></script>
 <script src="live.js"></script>
+<script src="field_ui.js"></script>
 <script src="dashboard_crop.js"></script>
 </body>
 </html>
