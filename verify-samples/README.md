@@ -8,6 +8,7 @@
 | `field-video-2026-12-10/` | One frame per second (28–77 s) of your real field video: the guide-box crop only. Early-bloom mustard | 50 |
 | `new-commons-wheat-2026-12-12/` | Wheat of every stage and type, plus 10 kinds of wheat look-alike (details below). Two thirds were used to tune v0.8 | 159 |
 | `new-commons-stages-2026-12-14/` | Fresh stage-by-stage test, never used for tuning: wheat (bread, spelt, einkorn) and mustard (rapeseed, Indian, field, red, wild) from new seedling to ripe / pods. Sources in `SOURCES.csv`; results in `VULNERABILITIES.md` §1b | 124 |
+| `new-commons-fields-2026-12-23/` | Fresh field test, never used for tuning: 76 wheat and 62 mustard photos from new seedling to ripe / dry pods, many from India, Bangladesh, Pakistan and Nepal. Credits in `SOURCES.csv`, results in `baseline_results_v1.2.csv` | 138 |
 
 The folder names give the right answer:
 

@@ -1,6 +1,6 @@
 # Field check: three photos, declaration and crop calendar
 
-Added on the page next to the live view. It does not change the crop rules (still v1.1). It asks for better evidence
+Added on the page next to the live view. It does not change the crop rules (the simulated numbers below were measured with v1.1). It asks for better evidence
 and says when there is not enough. Logic: `web/field_check.js`. Page code: `web/field_ui.js`.
 
 Three kinds of evidence are kept apart. The visual result is finished first and never sees the declaration, date or

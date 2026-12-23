@@ -8,7 +8,7 @@ analysed, and overwritten. Nothing is saved or uploaded.
 > Status: **demo / provisional rules.** The thresholds are hand-set and checked on synthetic frames, 696 freely
 > licensed web photos and **one real field video** (v0.7). v0.8 adds the wheat checks
 > ([`WHEAT_CHECKS.md`](WHEAT_CHECKS.md)); v0.9 (live-camera fixes) and v1.0 (open-field fixes: live box + field
-> view, fog / dim / faded-colour second look, close-up blur check) and v1.1 (pod and straw checks) are below. Known blind spots are in
+> view, fog / dim / faded-colour second look, close-up blur check) v1.1 (pod and straw checks) and v1.2 (crossing pods) are below. Known blind spots are in
 > [`VULNERABILITIES.md`](VULNERABILITIES.md). More field footage is needed before anyone relies on the
 > output. A rule score is not a calibrated probability.
 >
@@ -137,6 +137,8 @@ Steps for every frame or photo:
    Two or more heads give full support. Colour is only weak support.
    Vetoes: heads among broad leaves (v0.7), and **v1.1** a frame with almost no ear texture (head density < 1.4 per
    10k px, not ripe golden) – a few long shapes there are mustard pods, stems or a flower spike, not a wheat crop.
+   **v1.2** crossing strands: shapes in a view whose edges point in many directions (strand alignment < 0.55) with green
+   around the yellow (green ring ≥ 0.20) are mustard pods or stems. See [`WHEAT_CHECKS.md`](WHEAT_CHECKS.md).
    **v1.1 sunflower straw check:** dark "discs" in a straw-coloured frame (golden ≥ 15 %) with almost no green
    (< 8 %) are shadows between ripe ears; sunflower plants always carry big green leaves.
 4. **Per-frame vote.** A crop gets the vote if its score is ≥ 0.60 and every other crop scores < 0.40.
@@ -554,6 +556,51 @@ Small cost: in simulated dim / cool light 1 wheat photo of 200 drops from correc
 
 Tested and rejected in v1.1: flat / dim "flower clusters" as soil (young wheat on sandy or cracked soil is called
 mustard): at every threshold it loses 3–5 mustard photos for each wheat photo it fixes, so it stays a known limitation.
+
+### v1.2 (23 Dec 2026): green mustard pods are no longer wheat ears
+
+**Problem.** Green pods repeat along a stem like spikelets, so the grain-head rule read them as wheat ears.
+
+**Fix.** Pods are thin strands that cross at many angles, while wheat ears and blades mostly share one direction. The new
+**strand alignment** measures this (formula in [`WHEAT_CHECKS.md`](WHEAT_CHECKS.md)). Below 0.55, with green around the
+yellow, the grain-head score is capped at 0.45: too low to say wheat, but still high enough to block a mustard vote in the
+same view, because "not ears" is no evidence for mustard. Most of these photos become Uncertain.
+
+| Live view, v1.1 → v1.2 | correct | called wheat (wheat photos: called mustard) |
+|---|---|---|
+| Mustard with pods (26 photos) | 3 → 4 | **13 → 8** |
+| All mustard (393 photos and video frames) | 245 → 248 | **24 → 15** |
+| Wheat (232) | 112 → 109 | 9 → 9 |
+| Look-alikes (314), any wrong crop | | 137 → 133 |
+| Pods in fog, dim, warm, tilted and sideways views (5 × 26) | 15 → 18 | **56 → 35** |
+| Wheat in the same five views (5 × 232) | 499 → 472 | 40 → 41 |
+
+**Fresh field photos, never used for tuning** (138 photos, `verify-samples/new-commons-fields-2026-12-23/`), live view:
+
+| Crop and stage | Photos | Correct | Uncertain | Wrong crop |
+|---|---|---|---|---|
+| Wheat, newly grown | 7 | 0 | 6 | 1 |
+| Wheat, half grown | 11 | 7 | 3 | 1 |
+| Wheat, green ears | 26 | 17 | 7 | 2 |
+| Wheat, fully grown (ripe) | 32 | 27 | 5 | 0 |
+| **Wheat, all** | **76** | **51 (67 %)** | 21 | 4 |
+| Mustard, newly grown | 1 | 0 | 1 | 0 |
+| Mustard, half grown (leafy) | 10 | 2 | 8 | 0 |
+| Mustard, full bloom | 34 | 28 | 5 | 1 |
+| Mustard, green pods | 7 | 1 | 4 | 2 |
+| Mustard, dry pods | 10 | 0 | 7 | 3 |
+| **Mustard, all** | **62** | **31 (50 %)** | 25 | 6 |
+
+On these photos v1.2 is **no better overall than v1.1** (10 wrong answers each): one green-pod photo is no longer wheat,
+but one wheat field with green ears is now mustard, because the guide box no longer votes wheat against the field view.
+
+**Limits.** The threshold was chosen on the older photos, and the fresh photos show a much smaller gain. **Dry brown pods are not
+fixed**: all 5 dry-pod photos called wheat before still are. There are too few of them, and no measurement separated them
+from ripe wheat without losing wheat. More dry-pod photos are needed. Also tested and rejected: needing blade texture for
+the green cereal stage. It fixed one posed pod photo but broke the synthetic green wheat frames.
+
+Checks: synthetic tests 62 / 62, field check 66 / 66, Python = JS on 145 synthetic frames and all 1,077 photos and video
+frames, one-file Android build = `crop_rules.py` on 141 photos.
 
 ## Not verified yet
 

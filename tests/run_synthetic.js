@@ -52,6 +52,7 @@ const frameCases = [
   ["broad leaves, no flowers", scenes.broadLeaves(19), "none"],
   ["LOOK-ALIKE: orange specks over leaves", scenes.sparseOrange(21), "none"],
   ["stems / pods among broad leaves", scenes.broadLeafStems(22), "none"],
+  ["crossing green mustard pods", scenes.crossingPods(26), "none"],
   // v0.8 wheat
   ["STUBBLE: golden straw lying flat", scenes.stubbleField(23), "none"],
   ["dull yellow-green ears among grass", scenes.dullEars(24), ["none", "wheat"]]
@@ -68,6 +69,7 @@ for (const [name, f, want] of [["daisy → check 3 (petals)", scenes.daisyFlower
 // v0.7: the right rule does the work
 { const r = CR.analyzeFrame(scenes.sparseMustard(20)); check("early bloom → flowers_sparse ≥ 0.6", r.crops.mustard.stages.flowers_sparse >= 0.6, true, summary(r) + " m=" + JSON.stringify(r.measurements)); }
 { const r = CR.analyzeFrame(scenes.broadLeafStems(22)); check("stems → broad-leaf veto", /among broad leaves/.test(r.crops.wheat.reason), true, summary(r) + " par=" + r.measurements.parallelIndex); }
+{ const r = CR.analyzeFrame(scenes.crossingPods(26)); check("crossing pods → strand veto", /crossing in many directions/.test(r.crops.wheat.reason), true, summary(r) + " align=" + r.measurements.strandAlignment); }
 { const r = CR.analyzeFrame(scenes.stubbleField(23)); check("stubble → check W1", r.crops.wheat.failedCheck, "W1-stubble", summary(r) + " vi=" + r.measurements.verticalIndex); }
 { const r = CR.analyzeFrame(scenes.dullEars(24)); check("dull clusters among grass → grass check", /grass canopy/.test(r.crops.mustard.reason) && r.scores.mustard <= 0.35, true, summary(r) + " par=" + r.measurements.parallelIndex); }
 { const r = CR.analyzeFrame(scenes.youngGreen(5)); check("upright green blades → green cereal stage", r.stage, "vegetative", summary(r)); }

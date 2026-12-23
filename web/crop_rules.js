@@ -18,7 +18,7 @@
 })(typeof self !== "undefined" ? self : this, function () {
   "use strict";
 
-  const RULES_VERSION = "1.1.0-provisional";
+  const RULES_VERSION = "1.2.0-provisional";
 
   /* ------------------------------------------------------------------ */
   /* Configuration (all tunable)                                         */
@@ -88,6 +88,10 @@
       // head texture (headDensity < minHeadDensity per 10k px) are pods, stems or a flower spike, not wheat ears. Ripe golden frames
       // (goldenCover >= leafVeto.maxGolden) are exempt, like the leaf veto.
       sparseVeto: { minHeadDensity: 1.4 },
+      // v1.2 CROSSING-STRAND VETO: green mustard pods are thin strands pointing every way; wheat ears and blades mostly share
+      // one direction. Elongated shapes in a view with low strandAlignment and green plants around the yellow are pods or stems.
+      strandVeto: { cell: 6, minEnergy: 0.02, minCellCoherence: 0.60, maxAlignment: 0.55, minGreenRing: 0.20,
+                    cap: 0.45 },   // too low to say wheat, but still above decision.rivalMax: "not ears" is no evidence FOR mustard
       // v0.8 WHEAT IDENTITY CHECK W1 (WHEAT_CHECKS.md): golden + edges mostly lying flat → cut straw (stubble)
       stubble: { minGolden: 0.50, maxVertical: 0.40 }
     },
@@ -450,6 +454,16 @@
     let sxx = 0, syy = 0, sxy = 0;
     for (let i = 0; i < n; i++) if (plant[i]) { sxx += GX[i] * GX[i]; syy += GY[i] * GY[i]; sxy += GX[i] * GY[i]; }
     const et = sxx + syy, par = et > 1e-9 ? Math.hypot(sxx - syy, 2 * sxy) / et : 0;
+    // v1.2 strand alignment: in each small cell with one clear edge direction take that direction (doubled angle);
+    // the length of the mean direction is 1 when all strands are parallel and near 0 when they cross at every angle.
+    const sv = cfg.wheat.strandVeto, cc = sv.cell; let ax = 0, ay = 0, nd = 0;
+    for (let y0 = 0; y0 + cc <= h; y0 += cc) for (let x0 = 0; x0 + cc <= w; x0 += cc) {
+      let cxx = 0, cyy = 0, cxy = 0;
+      for (let y = y0; y < y0 + cc; y++) for (let i = y * w + x0, e = i + cc; i < e; i++) { cxx += GX[i] * GX[i]; cyy += GY[i] * GY[i]; cxy += GX[i] * GY[i]; }
+      const ce = cxx + cyy, cd = cxx - cyy, c2 = 2 * cxy, cl = Math.sqrt(cd * cd + c2 * c2);
+      if (ce >= sv.minEnergy * cc * cc && cl > sv.minCellCoherence * ce) { ax += cd / cl; ay += c2 / cl; nd++; }
+    }
+    const align = nd ? Math.hypot(ax, ay) / nd : 1;
     // v0.7 specks: tiny yellow dots brighter than their 7×7 surroundings (single mustard flowers far away)
     const sp = f.mustardSparse, slm = boxMean(Y, w, h, sp.liftRadius), spm = new Uint8Array(n);
     for (let i = 0; i < n; i++) if (H[i] >= sp.hue[0] && H[i] <= sp.hue[1] && S[i] >= sp.satMin && Y[i] - slm[i] >= sp.minLift) spm[i] = 1;
@@ -462,7 +476,7 @@
     }
     const r4 = x => +x.toFixed(4);
     return {
-      parallelIndex: r4(par), speckDensity: +(nSmall / (n / 10000)).toFixed(2),
+      parallelIndex: r4(par), strandAlignment: r4(align), speckDensity: +(nSmall / (n / 10000)).toFixed(2),
       speckSpread: r4(cells.size / (sp.grid * sp.grid)), speckHue: +(sArea ? sHueSum / sArea : 0).toFixed(2), bigYellow: r4(bigY / n),
       petalCover: r4(pc / n), petalSat: r4(pc ? psat / pc : 0), petalTexture: r4(pc ? ptex / pc : 0),
       goldenCover: r4(gold / n), brownCover: r4(brown / n), greenCover: r4(gc / n), plantCover: r4(pl / n),
@@ -657,6 +671,9 @@
             else if (r.score > cfg.wheat.singleHeadMaxScore && m.headDensity < cfg.wheat.sparseVeto.minHeadDensity && m.goldenCover < v.maxGolden)
               Object.assign(r, { score: cfg.wheat.singleHeadMaxScore, boxes: [],
                 reason: "Only a few long shapes and almost no ear texture – pods, stems or a flower spike, not a wheat crop" });
+            else if (r.score > cfg.wheat.singleHeadMaxScore && m.strandAlignment < cfg.wheat.strandVeto.maxAlignment && m.greenRing >= cfg.wheat.strandVeto.minGreenRing)
+              Object.assign(r, { score: Math.min(r.score, cfg.wheat.strandVeto.cap), boxes: [],
+                reason: `Thin strands crossing in many directions (alignment ${m.strandAlignment.toFixed(2)}) – mustard pods or stems, not wheat ears` });
             return r;
           } },
         { id: "ripe_field", name: "ripe – golden head texture", evaluate(ctx, cfg, sh, m) {

@@ -17,7 +17,7 @@ from decimal import Decimal, ROUND_HALF_UP
 
 import numpy as np
 
-RULES_VERSION = "1.1.0-provisional"
+RULES_VERSION = "1.2.0-provisional"
 
 # --------------------------------------------------------------------------
 # Configuration (all tunable) - identical to DEFAULT_CONFIG in crop_rules.js
@@ -54,6 +54,10 @@ DEFAULT_CONFIG = {
         # head texture (headDensity < minHeadDensity per 10k px) are pods, stems or a flower spike, not wheat ears. Ripe golden frames
         # (goldenCover >= leafVeto.maxGolden) are exempt, like the leaf veto.
         "sparseVeto": {"minHeadDensity": 1.4},
+        # v1.2 CROSSING-STRAND VETO: green mustard pods are thin strands pointing every way; wheat ears and blades mostly share
+        # one direction. Elongated shapes in a view with low strandAlignment and green plants around the yellow are pods or stems.
+        "strandVeto": {"cell": 6, "minEnergy": 0.02, "minCellCoherence": 0.60, "maxAlignment": 0.55, "minGreenRing": 0.20,
+                       "cap": 0.45},   # too low to say wheat, but still above decision.rivalMax: "not ears" is no evidence FOR mustard
         # v0.8 WHEAT IDENTITY CHECKS (WHEAT_CHECKS.md)
         "stubble": {"minGolden": 0.50, "maxVertical": 0.40},   # golden + edges mostly lying flat -> cut straw
     },
@@ -526,6 +530,17 @@ def measure(ctx, cfg, shared):
     gxx, gyy, gxy = (GX * GX)[plant], (GY * GY)[plant], (GX * GY)[plant]
     et = float(gxx.sum()) + float(gyy.sum())
     par = math.hypot(float(gxx.sum()) - float(gyy.sum()), 2 * float(gxy.sum())) / et if et > 1e-9 else 0.0
+    # v1.2 strand alignment: in each small cell with one clear edge direction take that direction (doubled angle);
+    # the length of the mean direction is 1 when all strands are parallel and near 0 when they cross at every angle.
+    st = cfg["wheat"]["strandVeto"]
+    cc, ny, nx = st["cell"], h // st["cell"], w // st["cell"]
+    cell = lambda a: a[:ny * cc, :nx * cc].reshape(ny, cc, nx, cc).sum(axis=(1, 3))
+    cxx, cyy, cxy = cell(GX * GX), cell(GY * GY), cell(GX * GY)
+    ce, cd, c2 = cxx + cyy, cxx - cyy, 2 * cxy
+    cl = np.sqrt(cd * cd + c2 * c2)
+    dirs = (ce >= st["minEnergy"] * cc * cc) & (cl > st["minCellCoherence"] * ce)
+    nd = int(dirs.sum())
+    align = math.hypot(float((cd[dirs] / cl[dirs]).sum()), float((c2[dirs] / cl[dirs]).sum())) / nd if nd else 1.0
     # v0.7 specks: tiny yellow dots brighter than their 7x7 surroundings (single mustard flowers far away)
     sp = f["mustardSparse"]
     lift = Y - box_mean(Y, sp["liftRadius"])
@@ -543,7 +558,7 @@ def measure(ctx, cfg, shared):
         cells = {(min(G - 1, int(b["cy"] * G / h)), min(G - 1, int(b["cx"] * G / w))) for b in small}
     r4 = lambda x: js_fixed(x, 4)
     return {
-        "parallelIndex": r4(par), "speckDensity": js_fixed(len(small) / (n / 10000), 2),
+        "parallelIndex": r4(par), "strandAlignment": r4(align), "speckDensity": js_fixed(len(small) / (n / 10000), 2),
         "speckSpread": r4(len(cells) / (sp["grid"] * sp["grid"])), "speckHue": js_fixed(s_hue, 2), "bigYellow": r4(big_y / n),
         "petalCover": r4(pc / n), "petalSat": r4(psat / pc if pc else 0), "petalTexture": r4(ptex / pc if pc else 0),
         "goldenCover": r4(int(gold.sum()) / n), "brownCover": r4(int(brown.sum()) / n), "greenCover": r4(gc / n),
@@ -750,6 +765,10 @@ def _wheat_heads(ctx, cfg, sh, m):
           and m["goldenCover"] < v["maxGolden"]):
         r.update(score=cfg["wheat"]["singleHeadMaxScore"], boxes=[],
                  reason="Only a few long shapes and almost no ear texture – pods, stems or a flower spike, not a wheat crop")
+    elif (r["score"] > cfg["wheat"]["singleHeadMaxScore"] and m["strandAlignment"] < cfg["wheat"]["strandVeto"]["maxAlignment"]
+          and m["greenRing"] >= cfg["wheat"]["strandVeto"]["minGreenRing"]):
+        r.update(score=min(r["score"], cfg["wheat"]["strandVeto"]["cap"]), boxes=[],
+                 reason=f"Thin strands crossing in many directions (alignment {js_fixed_str(m['strandAlignment'], 2)}) – mustard pods or stems, not wheat ears")
     return r
 
 

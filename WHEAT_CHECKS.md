@@ -111,6 +111,17 @@ Correct / Uncertain / wrong. For look-alikes, "correct" means Uncertain (or the 
 tuning photos. On the held-out third, v0.8 is no better and no worse. This is the honest number to quote. The
 held-out wheat set is small (19 photos), and real field footage of wheat is what will decide.
 
+## v1.2 (23 Dec 2026): crossing strands are pods, not ears
+
+Split the view into 6 × 6 px cells. For each cell sum the gradient products `Jxx, Jyy, Jxy` and let
+`d = (Jxx − Jyy, 2·Jxy)`. Keep cells with `Jxx + Jyy ≥ 0.02 · 36` (some edge) and `|d| > 0.60 · (Jxx + Jyy)` (one clear
+direction). Then
+
+`strand alignment = | mean of d / |d| |`   (1 = all strands parallel, near 0 = they cross at every angle)
+
+If alignment < 0.55 and the green ring (green share around the yellow) ≥ 0.20, the grain-head score is capped at 0.45.
+Results are in the v1.2 section of `README.md`.
+
 ## Limits – be honest about these
 
 - **Wheat, barley, rye, triticale and oats look alike** in green and ripe fields. These rules cannot separate them
@@ -120,6 +131,7 @@ held-out wheat set is small (19 photos), and real field footage of wheat is what
 - **Young wheat** (seedlings, tillering) is mostly Uncertain: leaves spread out and the canopy is sparse.
 - **Ear close-ups** of 3–5 large ears against the sky or a plain background are often Uncertain. Ears that overlap
   merge into one blob, and the horizon cut can remove the sky part of the photo.
-- Mustard green pods can still look like wheat ears (pods repeat along the stem like spikelets).
+- Mustard green pods can still look like wheat ears when they all hang in one direction (v1.2 catches crossing pods).
+  Dry brown pods are still often called ripe wheat.
 - No real wheat field video yet. A short phone clip of a green wheat field (January–February) is the most useful next
   test.

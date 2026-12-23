@@ -168,7 +168,17 @@ const scenes = {
     const R = rng(seed + 2200), f = scenes.broadLeaves(seed);
     for (let k = 0; k < 2; k++) f.head(30 + R() * 164, 30 + R() * 164, -Math.PI / 2 + (R() - 0.5) * 0.8, 55, 11, [150, 195, 95], R);
     return f;
-  },  // ---- v0.8 wheat identity ----
+  },
+  crossingPods(seed = 26) {       // v1.2: green mustard pod branches – strands pointing every way, some with bumps like spikelets
+    const R = rng(seed + 2500), f = new Frame().fill(() => { const n = (R() - 0.5) * 16; return [48 + n, 84 + n, 32 + n * 0.5]; });
+    for (let k = 0; k < 45; k++) {
+      const x = R() * 224, y = R() * 224, L = 12 + R() * 14, a = -Math.PI / 2 + (R() - 0.5) * 2.4;
+      f.line(x, y, x + Math.cos(a) * L, y + Math.sin(a) * L, 2, [150 + R() * 20, 155 + R() * 20, 60]);
+    }
+    for (let k = 0; k < 6; k++) f.head(40 + (k % 3) * 72, 60 + (k > 2 ? 104 : 0), -Math.PI / 2 + (k - 2.5) * 0.35, 55, 11, [165, 205, 95], R);
+    return f;
+  },
+  // ---- v0.8 wheat identity ----
   stubbleField(seed = 23) {       // harvested field: golden straw lying flat / cut rows running across the view
     const R = rng(seed + 2300), f = new Frame().fill(() => { const n = (R() - 0.5) * 30; return [175 + n, 145 + n, 80 + n * 0.6]; });
     for (let k = 0; k < 900; k++) {

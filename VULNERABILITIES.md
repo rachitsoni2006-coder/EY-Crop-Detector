@@ -134,6 +134,9 @@ still called wheat), and ripe golden wheat is no longer called sunflower when th
 answers in the live view 11 → 8 of 200. Soil between young wheat rows read as mustard flowers was tested again with
 cluster texture and brightness: not separable without losing more mustard (#8 stays open).
 
+v1.2 (23 Dec): green pods that cross at many angles are no longer wheat. Pod photos called wheat in the live view 13 → 8 of
+26, at a cost of 3 correct wheat photos of 232. #9 stays open for **dry** pods (all 5 still called wheat).
+
 | # | Fix | Expected effect |
 |---|---|---|
 | 1 | Colour normalisation before the rules (grey-world white balance, saturation scaled to the frame's 95th percentile) | recovers mustard in overcast, warm, faded and hazy light |
